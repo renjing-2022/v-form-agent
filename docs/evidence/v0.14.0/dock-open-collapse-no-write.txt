@@ -1,0 +1,8 @@
+case: dock-open-collapse-no-write
+status: pass
+observed: toolbar AI 助手 opens dock; no AI tab; collapse without write keeps canvas JSON unchanged
+environment: Playwright Chromium; local Windows; agent mock mode; v-form:3130; agent:3140
+sourceRevision: main@eb05b6685f77 (working tree has uncommitted changes)
+capturedAt: 2026-12-17T03:38:06.095Z
+durationMs: 10143
+screenshot: docs/evidence/v0.14.0/dock-open-collapse-no-write.png

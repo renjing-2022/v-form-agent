@@ -29,6 +29,7 @@
       <div class="right-toolbar-con">
         <el-button v-if="showToolButton('clearDesignerButton')" link type="primary" @click="clearFormWidget">
           <svg-icon icon-class="el-delete" />{{i18nt('designer.toolbar.clear')}}</el-button>
+        <el-button link type="primary" @click="$emit('open-ai-workspace')">AI 助手</el-button>
         <el-button v-if="showToolButton('previewFormButton')" link type="primary" @click="previewForm">
           <svg-icon icon-class="el-view" />{{i18nt('designer.toolbar.preview')}}</el-button>
         <el-button v-if="showToolButton('importJsonButton')" link type="primary" @click="importJson">
@@ -231,6 +232,7 @@
       SvgIcon,
       Clipboard,
     },
+    emits: ['open-ai-workspace'],
     props: {
       designer: Object,
       globalDsv: {

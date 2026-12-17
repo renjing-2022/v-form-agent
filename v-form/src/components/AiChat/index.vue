@@ -1,292 +1,311 @@
 <template>
-  <div class="ai-agent-panel">
-    <div class="hint">
-      空画布可「生成表单」；已有表单用自然语言描述结构或交互。含糊或高风险会先澄清；事件冲突须选择合并方式后再写入。
-    </div>
-
-    <div class="mode-row">
-      <el-radio-group v-model="mode" size="small" :disabled="loading">
-        <el-radio-button label="auto">自动</el-radio-button>
-        <el-radio-button label="generate">整表生成</el-radio-button>
-        <el-radio-button label="refine">优化当前表</el-radio-button>
-      </el-radio-group>
+  <div class="ai-agent-panel ai-agent-panel--workspace">
+    <div class="mode-chips">
+      <button
+        type="button"
+        class="chip"
+        :class="{ on: mode === 'auto' }"
+        :disabled="loading"
+        @click="mode = 'auto'"
+      >自动</button>
+      <button
+        type="button"
+        class="chip"
+        :class="{ on: mode === 'generate' }"
+        :disabled="loading"
+        @click="mode = 'generate'"
+      >整表生成</button>
+      <button
+        type="button"
+        class="chip"
+        :class="{ on: mode === 'refine' }"
+        :disabled="loading"
+        @click="mode = 'refine'"
+      >优化当前表</button>
       <span class="mode-hint">{{ resolvedModeLabel }}</span>
     </div>
 
-    <div class="messages" v-if="messages.length">
+    <div class="messages-scroll">
+      <div v-if="!messages.length && !clarifying" class="empty-state">
+        <div class="empty-title">从一句话开始生成或改造表单</div>
+        <div class="empty-cards">
+          <button
+            v-for="ex in emptyExamples"
+            :key="ex.id"
+            type="button"
+            class="empty-card"
+            :disabled="loading"
+            @click="applyEmptyExample(ex)"
+          >
+            <strong>{{ ex.title }}</strong>
+            <span>{{ ex.text }}</span>
+          </button>
+        </div>
+      </div>
+
       <div
         v-for="(m, i) in messages"
         :key="i"
         class="msg"
         :class="m.role"
       >
-        <div class="role">{{ m.role === 'user' ? '我' : 'Agent' }}</div>
         <div class="content">{{ m.content }}</div>
       </div>
-    </div>
 
-    <el-input
-      v-model="prompt"
-      type="textarea"
-      :rows="3"
-      maxlength="2000"
-      show-word-limit
-      :placeholder="inputPlaceholder"
-      :disabled="loading || clarifying"
-    />
-
-    <div class="upload-row" v-if="effectiveMode === 'generate'">
-      <input
-        ref="fileInputRef"
-        type="file"
-        accept=".xlsx,.xls"
-        class="file-input"
-        @change="onFileChange"
-      />
-      <el-button size="small" @click="pickFile" :disabled="loading">选择 Excel</el-button>
-      <span class="file-name">{{ file ? file.name : '未选择文件' }}</span>
-      <el-button
-        v-if="file"
-        size="small"
-        text
-        type="danger"
-        @click="clearFile"
-        :disabled="loading"
-      >清除</el-button>
-    </div>
-
-    <div class="actions">
-      <el-button type="primary" :loading="loading" :disabled="clarifying" @click="onSubmit">
-        {{ effectiveMode === 'refine' ? '发送' : '生成表单' }}
-      </el-button>
-      <el-button
-        type="success"
-        :disabled="!canApply"
-        @click="onApply"
-      >应用到设计器（整表覆盖）</el-button>
-      <el-button size="small" text :disabled="loading || (!messages.length && !lastResult && !lastInteraction)" @click="onReset">
-        清空会话
-      </el-button>
-    </div>
-
-    <!-- 结构化澄清 -->
-    <div v-if="clarifying && activeClarification" class="clarify-panel mt">
-      <div class="warnings-title">需要确认后再继续</div>
-      <div v-if="activePendingPlan" class="plan-box">
-        <div><b>目标：</b>{{ activePendingPlan.goal }}</div>
-        <div v-if="activePendingPlan.ambiguities?.length">
-          <b>待澄清：</b>{{ activePendingPlan.ambiguities.join('；') }}
+      <div v-if="clarifying && activeClarification" class="stream-card clarify-card">
+        <div class="card-title">需要确认后再继续</div>
+        <div v-if="activePendingPlan" class="plan-box">
+          <div><b>目标：</b>{{ activePendingPlan.goal }}</div>
+          <div v-if="activePendingPlan.ambiguities?.length">
+            <b>待澄清：</b>{{ activePendingPlan.ambiguities.join('；') }}
+          </div>
+          <div v-if="activePendingPlan.riskFacts?.length" class="risk-row">
+            <b>风险：</b>
+            <span
+              v-for="(f, i) in activePendingPlan.riskFacts"
+              :key="i"
+              class="risk-badge"
+              :data-level="f.level"
+            >{{ f.level }} {{ f.message }}</span>
+          </div>
+          <div v-if="activePendingPlan.nextStepsAfterAnswer?.length">
+            <b>下一步：</b>{{ activePendingPlan.nextStepsAfterAnswer.join(' → ') }}
+          </div>
+          <div v-if="activePendingPlan.plannedHandlers?.length">
+            <b>计划事件：</b>
+            {{ activePendingPlan.plannedHandlers.map((h) => `${h.target}.${h.eventKey}`).join('，') }}
+          </div>
         </div>
-        <div v-if="activePendingPlan.riskFacts?.length" class="risk-row">
-          <b>风险：</b>
-          <span
-            v-for="(f, i) in activePendingPlan.riskFacts"
-            :key="i"
-            class="risk-badge"
-            :data-level="f.level"
-          >{{ f.level }} {{ f.message }}</span>
+
+        <div
+          v-for="q in activeClarification.questions"
+          :key="q.id"
+          class="clarify-q"
+        >
+          <div class="q-prompt">
+            {{ q.prompt }}
+            <span v-if="q.riskNote" class="risk-badge" data-level="L2">{{ q.riskNote }}</span>
+          </div>
+          <el-radio-group
+            v-if="q.type === 'single_choice' || q.type === 'confirm'"
+            v-model="clarifyAnswers[q.id].single"
+            :disabled="loading"
+          >
+            <el-radio
+              v-for="opt in q.options || []"
+              :key="opt.id"
+              :label="opt.id"
+            >
+              {{ opt.label }}
+              <span v-if="opt.recommended" class="rec">推荐</span>
+              <span v-if="opt.riskLevel" class="risk-badge" :data-level="opt.riskLevel">{{ opt.riskLevel }}</span>
+              <span v-if="opt.description" class="opt-desc">{{ opt.description }}</span>
+            </el-radio>
+          </el-radio-group>
+          <el-checkbox-group
+            v-else-if="q.type === 'multiple_choice'"
+            v-model="clarifyAnswers[q.id].multi"
+            :disabled="loading"
+          >
+            <el-checkbox
+              v-for="opt in q.options || []"
+              :key="opt.id"
+              :label="opt.id"
+            >
+              {{ opt.label }}
+              <span v-if="opt.recommended" class="rec">推荐</span>
+            </el-checkbox>
+          </el-checkbox-group>
+          <el-input
+            v-else
+            v-model="clarifyAnswers[q.id].text"
+            type="textarea"
+            :rows="2"
+            :disabled="loading"
+            placeholder="请输入"
+          />
         </div>
-        <div v-if="activePendingPlan.nextStepsAfterAnswer?.length">
-          <b>下一步：</b>{{ activePendingPlan.nextStepsAfterAnswer.join(' → ') }}
-        </div>
-        <div v-if="activePendingPlan.plannedHandlers?.length">
-          <b>计划事件：</b>
-          {{ activePendingPlan.plannedHandlers.map((h) => `${h.target}.${h.eventKey}`).join('，') }}
+
+        <div class="card-actions">
+          <el-button type="primary" :loading="loading" @click="onClarifyContinue">继续生成</el-button>
+          <el-button :disabled="loading" @click="onClarifyResetAnswers">返回修改</el-button>
+          <el-button :disabled="loading" @click="onClarifyCancel">取消</el-button>
         </div>
       </div>
 
       <div
-        v-for="q in activeClarification.questions"
-        :key="q.id"
-        class="clarify-q"
+        v-if="activeConflicts.length && lastInteraction?.status === 'generated'"
+        class="stream-card conflict-card"
       >
-        <div class="q-prompt">
-          {{ q.prompt }}
-          <span v-if="q.riskNote" class="risk-badge" data-level="L2">{{ q.riskNote }}</span>
-        </div>
-        <el-radio-group
-          v-if="q.type === 'single_choice' || q.type === 'confirm'"
-          v-model="clarifyAnswers[q.id].single"
-          :disabled="loading"
+        <div class="card-title">事件冲突（写入前须选择）</div>
+        <div
+          v-for="(c, i) in activeConflicts"
+          :key="`${c.target}.${c.eventKey}`"
+          class="conflict-item"
         >
-          <el-radio
-            v-for="opt in q.options || []"
-            :key="opt.id"
-            :label="opt.id"
-          >
-            {{ opt.label }}
-            <span v-if="opt.recommended" class="rec">推荐</span>
-            <span v-if="opt.riskLevel" class="risk-badge" :data-level="opt.riskLevel">{{ opt.riskLevel }}</span>
-            <span v-if="opt.description" class="opt-desc">{{ opt.description }}</span>
-          </el-radio>
-        </el-radio-group>
-        <el-checkbox-group
-          v-else-if="q.type === 'multiple_choice'"
-          v-model="clarifyAnswers[q.id].multi"
-          :disabled="loading"
-        >
-          <el-checkbox
-            v-for="opt in q.options || []"
-            :key="opt.id"
-            :label="opt.id"
-          >
-            {{ opt.label }}
-            <span v-if="opt.recommended" class="rec">推荐</span>
-          </el-checkbox>
-        </el-checkbox-group>
-        <el-input
-          v-else
-          v-model="clarifyAnswers[q.id].text"
-          type="textarea"
-          :rows="2"
-          :disabled="loading"
-          placeholder="请输入"
-        />
-      </div>
-
-      <div class="actions">
-        <el-button type="primary" :loading="loading" @click="onClarifyContinue">继续生成</el-button>
-        <el-button :disabled="loading" @click="onClarifyResetAnswers">返回修改</el-button>
-        <el-button :disabled="loading" @click="onClarifyCancel">取消</el-button>
-      </div>
-    </div>
-
-    <div class="actions event-actions" v-if="lastInteraction && !clarifying">
-      <el-button
-        size="small"
-        :disabled="loading || lastInteraction.status !== 'generated' || !lastInteraction.formJsonCandidate || !conflictsResolved"
-        @click="onVerifyInteraction"
-      >在预览中验证</el-button>
-      <el-button
-        size="small"
-        :disabled="loading || !canRepairInteraction"
-        @click="onRepairInteraction"
-      >自动修正（{{ repairRound }}/2）</el-button>
-      <el-button
-        size="small"
-        type="success"
-        :disabled="!canApplyInteraction"
-        @click="onApplyInteraction"
-      >确认写入画布</el-button>
-    </div>
-
-    <!-- 事件冲突决议 -->
-    <div v-if="activeConflicts.length && lastInteraction?.status === 'generated'" class="conflict-panel mt">
-      <div class="warnings-title">事件冲突（写入前须选择）</div>
-      <div
-        v-for="(c, i) in activeConflicts"
-        :key="`${c.target}.${c.eventKey}`"
-        class="conflict-item"
-      >
-        <div class="conflict-head">
-          <b>{{ c.target }}.{{ c.eventKey }}</b>
-          <span class="risk-badge" :data-level="c.mergeSafe ? 'L1' : 'L2'">
-            {{ c.mergeSafe ? '可安全合并' : '仅覆盖/取消' }}
-          </span>
-        </div>
-        <el-radio-group v-model="conflictModes[conflictKey(c)]" size="small" :disabled="loading" @change="onConflictModeChange">
-          <el-radio
-            v-for="m in c.suggestedModes"
-            :key="m"
-            :label="m"
-          >{{ mergeModeLabel(m) }}</el-radio>
-        </el-radio-group>
-        <details class="diff-details">
-          <summary>查看代码差异</summary>
-          <pre class="diff-pre">=== 旧代码 ===
+          <div class="conflict-head">
+            <b>{{ c.target }}.{{ c.eventKey }}</b>
+            <span class="risk-badge" :data-level="c.mergeSafe ? 'L1' : 'L2'">
+              {{ c.mergeSafe ? '可安全合并' : '仅覆盖/取消' }}
+            </span>
+          </div>
+          <el-radio-group v-model="conflictModes[conflictKey(c)]" size="small" :disabled="loading" @change="onConflictModeChange">
+            <el-radio
+              v-for="m in c.suggestedModes"
+              :key="m"
+              :label="m"
+            >{{ mergeModeLabel(m) }}</el-radio>
+          </el-radio-group>
+          <details class="diff-details">
+            <summary>查看代码差异</summary>
+            <pre class="diff-pre">=== 旧代码 ===
 {{ c.existingCode }}
 
 === 新代码 ===
 {{ c.incomingCode }}</pre>
-        </details>
+          </details>
+        </div>
+        <div v-if="!conflictsResolved" class="conflict-hint">请为每一项选择合并方式后再验证/写入</div>
       </div>
-      <div v-if="!conflictsResolved" class="conflict-hint">请为每一项选择合并方式后再验证/写入</div>
+
+      <div v-if="changeSummaryLines.length && !clarifying" class="stream-card change-card">
+        <div class="card-title">变更摘要</div>
+        <ul>
+          <li v-for="(line, i) in changeSummaryLines" :key="i">{{ line }}</li>
+        </ul>
+        <div class="card-actions event-actions" v-if="lastInteraction && !clarifying">
+          <el-button
+            size="small"
+            :disabled="loading || lastInteraction.status !== 'generated' || !lastInteraction.formJsonCandidate || !conflictsResolved"
+            @click="onVerifyInteraction"
+          >在预览中验证</el-button>
+          <el-button
+            size="small"
+            :disabled="loading || !canRepairInteraction"
+            @click="onRepairInteraction"
+          >自动修正（{{ repairRound }}/2）</el-button>
+        </div>
+        <div class="write-hint">写入请点顶栏「确认写入画布」</div>
+      </div>
+
+      <el-alert
+        v-if="error"
+        class="mt"
+        type="error"
+        :title="error"
+        show-icon
+        :closable="false"
+      />
+
+      <el-alert
+        v-if="lastInteraction && !clarifying"
+        class="mt"
+        :type="interactionAlertType"
+        :title="interactionAlertTitle"
+        show-icon
+        :closable="false"
+      />
+
+      <div v-if="lastInteraction?.riskFacts?.length && !clarifying" class="stream-card warn-card">
+        <div class="card-title">风险说明</div>
+        <ul>
+          <li v-for="(f, i) in lastInteraction.riskFacts" :key="i">
+            <span class="risk-badge" :data-level="f.level">{{ f.level }}</span>
+            {{ f.message }}
+          </li>
+        </ul>
+      </div>
+
+      <div v-if="handlerCodePreview && !clarifying" class="stream-card code-card">
+        <div class="card-title">候选事件代码</div>
+        <pre>{{ handlerCodePreview }}</pre>
+      </div>
+
+      <div v-if="lastInteraction?.scenarioNarration?.length && !clarifying" class="stream-card warn-card">
+        <div class="card-title">验证场景（请确认）</div>
+        <ul>
+          <li v-for="(line, i) in lastInteraction.scenarioNarration" :key="i">{{ line }}</li>
+        </ul>
+      </div>
+
+      <div v-if="lastInteraction?.verificationReport?.results?.length" class="stream-card warn-card">
+        <div class="card-title">预览执行结果</div>
+        <ul>
+          <li
+            v-for="(r, i) in lastInteraction.verificationReport.results"
+            :key="i"
+          >
+            {{ r.scenarioId }}：{{ r.ok ? '通过' : `失败 ${r.error || ''}` }}
+          </li>
+        </ul>
+      </div>
+
+      <div v-if="lastInteraction?.unsupported?.length" class="stream-card warn-card">
+        <div class="card-title">不支持项</div>
+        <ul>
+          <li v-for="(u, i) in lastInteraction.unsupported" :key="i">{{ u.text }} — {{ u.reason }}</li>
+        </ul>
+      </div>
+
+      <div v-if="lastResult?.warnings?.length" class="stream-card warn-card">
+        <div class="card-title">警告</div>
+        <ul>
+          <li v-for="(w, i) in lastResult.warnings" :key="i">{{ w }}</li>
+        </ul>
+      </div>
     </div>
 
-    <el-alert
-      v-if="error"
-      class="mt"
-      type="error"
-      :title="error"
-      show-icon
-      :closable="false"
-    />
-
-    <el-alert
-      v-if="lastInteraction && !clarifying"
-      class="mt"
-      :type="interactionAlertType"
-      :title="interactionAlertTitle"
-      show-icon
-      :closable="false"
-    />
-
-    <div v-if="lastInteraction?.riskFacts?.length && !clarifying" class="warnings mt">
-      <div class="warnings-title">风险说明</div>
-      <ul>
-        <li v-for="(f, i) in lastInteraction.riskFacts" :key="i">
-          <span class="risk-badge" :data-level="f.level">{{ f.level }}</span>
-          {{ f.message }}
-        </li>
-      </ul>
-    </div>
-
-    <div v-if="handlerCodePreview && !clarifying" class="code-preview mt">
-      <div class="warnings-title">候选事件代码</div>
-      <pre>{{ handlerCodePreview }}</pre>
-    </div>
-
-    <div v-if="lastInteraction?.scenarioNarration?.length && !clarifying" class="warnings mt">
-      <div class="warnings-title">验证场景（请确认）</div>
-      <ul>
-        <li v-for="(line, i) in lastInteraction.scenarioNarration" :key="i">{{ line }}</li>
-      </ul>
-    </div>
-
-    <div v-if="lastInteraction?.verificationReport?.results?.length" class="warnings mt">
-      <div class="warnings-title">预览执行结果</div>
-      <ul>
-        <li
-          v-for="(r, i) in lastInteraction.verificationReport.results"
-          :key="i"
-        >
-          {{ r.scenarioId }}：{{ r.ok ? '通过' : `失败 ${r.error || ''}` }}
-        </li>
-      </ul>
-    </div>
-
-    <div v-if="lastInteraction?.unsupported?.length" class="warnings mt">
-      <div class="warnings-title">不支持项</div>
-      <ul>
-        <li v-for="(u, i) in lastInteraction.unsupported" :key="i">{{ u.text }} — {{ u.reason }}</li>
-      </ul>
-    </div>
-
-    <el-alert
-      v-if="lastResult"
-      class="mt"
-      type="success"
-      :title="lastResult.summary"
-      show-icon
-      :closable="false"
-    />
-
-    <div v-if="lastResult?.warnings?.length" class="warnings mt">
-      <div class="warnings-title">警告</div>
-      <ul>
-        <li v-for="(w, i) in lastResult.warnings" :key="i">{{ w }}</li>
-      </ul>
-    </div>
-
-    <div v-if="previewCount > 0" class="preview mt">
-      预览：共 {{ previewCount }} 个控件（确认后才会整表覆盖写入画布）
+    <div class="composer">
+      <el-input
+        v-model="prompt"
+        type="textarea"
+        :rows="3"
+        maxlength="2000"
+        show-word-limit
+        :placeholder="inputPlaceholder"
+        :disabled="loading || clarifying"
+        @keydown="onComposerKeydown"
+      />
+      <div class="composer-row">
+        <div class="composer-left">
+          <template v-if="effectiveMode === 'generate'">
+            <input
+              ref="fileInputRef"
+              type="file"
+              accept=".xlsx,.xls"
+              class="file-input"
+              @change="onFileChange"
+            />
+            <el-button size="small" @click="pickFile" :disabled="loading">选择 Excel</el-button>
+            <span class="file-name">{{ file ? file.name : '未选择文件' }}</span>
+            <el-button
+              v-if="file"
+              size="small"
+              text
+              type="danger"
+              @click="clearFile"
+              :disabled="loading"
+            >清除</el-button>
+          </template>
+          <el-button
+            size="small"
+            text
+            :disabled="loading || (!messages.length && !lastResult && !lastInteraction)"
+            @click="onReset"
+          >清空会话</el-button>
+        </div>
+        <el-button type="primary" :loading="loading" :disabled="clarifying" @click="onSubmit">
+          {{ effectiveMode === 'refine' ? '发送' : '生成表单' }}
+        </el-button>
+      </div>
     </div>
   </div>
 </template>
 
+
 <script setup lang="ts">
 import { computed, createVNode, getCurrentInstance, nextTick, reactive, ref, render as renderVNode, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   generateFormByAgent,
   refineFormByAgent,
@@ -309,6 +328,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'apply', formJson: AgentGenerateResponse['formJson']): void
   (e: 'AiError'): void
+  (e: 'candidate-change', formJson: AgentGenerateResponse['formJson'] | null): void
+  (e: 'write-state-change', payload: { canConfirmWrite: boolean; status: 'empty' | 'pending' | 'applied' }): void
 }>()
 
 const appContext = getCurrentInstance()?.appContext ?? null
@@ -417,6 +438,100 @@ const inputPlaceholder = computed(() =>
       ? '例如：把备注改成多行；或每个 tab 加下一页并校验；或数量×单价算金额'
       : '例如：生成老年人认知评估表，包含时间定向、人物定向等评分题',
 )
+
+const candidateFormJson = computed(() => {
+  if (lastInteraction.value?.formJsonCandidate?.widgetList) return lastInteraction.value.formJsonCandidate
+  if (lastResult.value?.formJson?.widgetList) return lastResult.value.formJson
+  return null
+})
+
+const canConfirmWrite = computed(
+  () => (canApply.value || canApplyInteraction.value) && !loading.value && !clarifying.value,
+)
+
+const previewWriteStatus = computed<'empty' | 'pending' | 'applied'>(() => {
+  if (lastInteraction.value?.status === 'applied') return 'applied'
+  if (candidateFormJson.value?.widgetList?.length) return 'pending'
+  return 'empty'
+})
+
+const changeSummaryLines = computed(() => {
+  const lines: string[] = []
+  if (lastResult.value?.summary) lines.push(lastResult.value.summary)
+  if (lastInteraction.value?.summary && lastInteraction.value.status !== 'need_clarification') {
+    lines.push(lastInteraction.value.summary)
+  }
+  const handlers = lastInteraction.value?.output?.handlers
+  if (handlers?.length) {
+    lines.push(`事件：${handlers.map((h) => `${h.target}.${h.eventKey}`).join('，')}`)
+  }
+  const n = candidateFormJson.value?.widgetList?.length
+  if (n) lines.push(`候选控件约 ${n} 个（顶层）`)
+  return lines
+})
+
+const emptyExamples = [
+  { id: 'gen', title: '整表生成', text: '生成一张采购申请单：申请人、部门、明细表格、合计金额', mode: 'generate' as const },
+  { id: 'interact', title: '加交互', text: '数量×单价算金额，并校验数量必填', mode: 'refine' as const },
+  { id: 'excel', title: '从 Excel', text: '请上传 Excel 后生成表单', mode: 'generate' as const },
+]
+
+function applyEmptyExample(ex: (typeof emptyExamples)[number]) {
+  mode.value = ex.mode === 'generate' ? 'generate' : 'auto'
+  if (ex.id === 'excel') {
+    mode.value = 'generate'
+    prompt.value = ''
+    pickFile()
+    return
+  }
+  prompt.value = ex.text
+}
+
+function onComposerKeydown(ev: KeyboardEvent) {
+  if (ev.key !== 'Enter' || ev.shiftKey) return
+  if (ev.isComposing) return
+  ev.preventDefault()
+  if (!loading.value && !clarifying.value) onSubmit()
+}
+
+function syncWriteState() {
+  emit('candidate-change', candidateFormJson.value)
+  emit('write-state-change', {
+    canConfirmWrite: canConfirmWrite.value,
+    status: previewWriteStatus.value,
+  })
+}
+
+watch([candidateFormJson, canConfirmWrite, previewWriteStatus, loading, clarifying], () => {
+  syncWriteState()
+}, { immediate: true })
+
+async function confirmWrite() {
+  if (canApplyInteraction.value) {
+    await onApplyInteraction()
+    syncWriteState()
+    return
+  }
+  if (!canApply.value) return
+  try {
+    await ElMessageBox.confirm(
+      '将以候选表单整表覆盖写入设计器。此操作会替换当前画布内容，是否继续？',
+      '确认写入画布',
+      { type: 'warning', confirmButtonText: '确认写入', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  onApply()
+  syncWriteState()
+}
+
+defineExpose({
+  confirmWrite,
+  canConfirmWrite,
+  candidateFormJson,
+  hasUnappliedCandidate: computed(() => previewWriteStatus.value === 'pending'),
+})
 
 function conflictKey(c: { target: string; eventKey: string }) {
   return `${c.target}::${c.eventKey}`
@@ -1031,176 +1146,262 @@ watch(
 </script>
 
 <style scoped lang="scss">
-.ai-agent-panel {
-  padding: 8px 4px 16px;
-  .hint {
-    color: #666;
-    font-size: 12px;
-    line-height: 1.5;
-    margin-bottom: 10px;
+.ai-agent-panel--workspace {
+  --ai-accent: #1f4b99;
+  --ai-write: #0f766e;
+  --ai-border: #e5e7eb;
+  --ai-bg: #f7f8fa;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  background: #fff;
+}
+
+.mode-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid var(--ai-border);
+}
+
+.chip {
+  border: 1px solid var(--ai-border);
+  background: #fff;
+  color: #6b7280;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  &.on {
+    background: #e8eef8;
+    border-color: #c5d4ef;
+    color: var(--ai-accent);
+    font-weight: 600;
   }
-  .mode-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-    margin-bottom: 10px;
-  }
-  .mode-hint {
-    font-size: 12px;
-    color: #909399;
-  }
-  .messages {
-    max-height: 180px;
-    overflow: auto;
-    border: 1px solid #ebeef5;
-    border-radius: 6px;
-    padding: 8px;
-    margin-bottom: 10px;
-    background: #fafafa;
-  }
-  .msg {
-    margin-bottom: 8px;
-    font-size: 12px;
-    line-height: 1.45;
-    .role {
-      font-weight: 600;
-      color: #606266;
-      margin-bottom: 2px;
-    }
-    &.user .role { color: #409eff; }
-    &.assistant .role { color: #67c23a; }
-    .content { color: #303133; white-space: pre-wrap; }
-  }
-  .upload-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-top: 10px;
-    flex-wrap: wrap;
-  }
-  .file-input {
-    display: none;
-  }
-  .file-name {
-    font-size: 12px;
-    color: #888;
-    max-width: 160px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .actions {
-    display: flex;
-    gap: 8px;
-    margin-top: 12px;
-    flex-wrap: wrap;
-  }
-  .event-actions {
-    margin-top: 8px;
-  }
-  .mt {
-    margin-top: 12px;
-  }
-  .warnings, .code-preview, .clarify-panel, .conflict-panel {
-    background: #fff7e6;
-    border: 1px solid #ffd591;
-    border-radius: 6px;
+  &:disabled { opacity: 0.5; cursor: not-allowed; }
+}
+
+.mode-hint {
+  font-size: 12px;
+  color: #909399;
+  margin-left: 4px;
+}
+
+.messages-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+  background: var(--ai-bg);
+}
+
+.empty-state {
+  padding: 12px 4px 20px;
+}
+.empty-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1f2937;
+  margin-bottom: 10px;
+}
+.empty-cards {
+  display: grid;
+  gap: 8px;
+}
+.empty-card {
+  text-align: left;
+  border: 1px solid var(--ai-border);
+  background: #fff;
+  border-radius: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+  display: grid;
+  gap: 4px;
+  strong { font-size: 13px; color: var(--ai-accent); }
+  span { font-size: 12px; color: #6b7280; line-height: 1.45; }
+}
+
+.msg {
+  margin-bottom: 8px;
+  display: flex;
+  .content {
+    max-width: 92%;
+    border-radius: 10px;
     padding: 8px 10px;
     font-size: 12px;
-    color: #606266;
-    .warnings-title {
-      font-weight: 600;
-      margin-bottom: 6px;
-      color: #ad6800;
-    }
-    ul {
-      margin: 0;
-      padding-left: 18px;
-    }
-    pre {
-      margin: 0;
-      white-space: pre-wrap;
-      word-break: break-all;
-      max-height: 200px;
-      overflow: auto;
-      font-size: 11px;
-    }
+    line-height: 1.5;
+    white-space: pre-wrap;
   }
-  .clarify-panel, .conflict-panel {
-    background: #f0f7ff;
-    border-color: #91caff;
-    .warnings-title { color: #0958d9; }
+  &.user {
+    justify-content: flex-end;
+    .content { background: var(--ai-accent); color: #fff; }
   }
-  .plan-box {
-    margin-bottom: 10px;
-    padding: 8px;
-    background: #fff;
-    border-radius: 4px;
-    line-height: 1.6;
-  }
-  .clarify-q {
-    margin-bottom: 12px;
-    .q-prompt {
-      font-weight: 600;
-      margin-bottom: 6px;
-      color: #303133;
-    }
-    .opt-desc {
-      color: #909399;
-      margin-left: 4px;
-      font-weight: 400;
-    }
-    .rec {
-      color: #67c23a;
-      margin-left: 4px;
-      font-size: 11px;
-    }
-  }
-  .risk-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    align-items: center;
-  }
-  .risk-badge {
-    display: inline-block;
-    font-size: 11px;
-    padding: 0 6px;
-    border-radius: 3px;
-    margin-left: 4px;
-    background: #f0f0f0;
-    color: #606266;
-    &[data-level='L1'] { background: #e6f4ff; color: #1677ff; }
-    &[data-level='L2'] { background: #fff7e6; color: #d46b08; }
-    &[data-level='L3'] { background: #fff1f0; color: #cf1322; }
-  }
-  .conflict-item {
-    margin-bottom: 10px;
-    padding-bottom: 8px;
-    border-bottom: 1px dashed #d9d9d9;
-    &:last-child { border-bottom: none; }
-  }
-  .conflict-head {
-    margin-bottom: 6px;
-  }
-  .conflict-hint {
-    color: #d46b08;
-    margin-top: 4px;
-  }
-  .diff-details {
-    margin-top: 6px;
-    summary { cursor: pointer; color: #1677ff; }
-  }
-  .diff-pre {
-    max-height: 160px;
-    background: #fafafa;
-    padding: 6px;
-    border-radius: 4px;
-  }
-  .preview {
-    font-size: 12px;
-    color: #409eff;
+  &.assistant {
+    justify-content: flex-start;
+    .content { background: #f3f4f6; color: #1f2937; }
   }
 }
+
+.stream-card {
+  border-radius: 10px;
+  padding: 10px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: #374151;
+  border: 1px solid var(--ai-border);
+  background: #fff;
+  .card-title {
+    font-weight: 700;
+    margin-bottom: 8px;
+    color: #1f2937;
+  }
+  ul {
+    margin: 0;
+    padding-left: 18px;
+  }
+  pre {
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-all;
+    max-height: 200px;
+    overflow: auto;
+    font-size: 11px;
+    background: #fafafa;
+    padding: 6px;
+    border-radius: 6px;
+  }
+}
+
+.clarify-card {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+.conflict-card {
+  background: #f0f7ff;
+  border-color: #91caff;
+}
+.change-card {
+  background: #e6f4f2;
+  border-color: #cde5e2;
+}
+.warn-card, .code-card {
+  background: #fff;
+}
+
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.write-hint {
+  margin-top: 8px;
+  color: #0f766e;
+  font-size: 12px;
+}
+
+.plan-box {
+  margin-bottom: 10px;
+  padding: 8px;
+  background: #fff;
+  border-radius: 6px;
+  line-height: 1.6;
+}
+.clarify-q {
+  margin-bottom: 12px;
+  .q-prompt {
+    font-weight: 600;
+    margin-bottom: 6px;
+    color: #303133;
+  }
+  .opt-desc {
+    color: #909399;
+    margin-left: 4px;
+    font-weight: 400;
+  }
+  .rec {
+    color: #67c23a;
+    margin-left: 4px;
+    font-size: 11px;
+  }
+}
+.risk-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.risk-badge {
+  display: inline-block;
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 3px;
+  margin-left: 4px;
+  background: #f0f0f0;
+  color: #606266;
+  &[data-level='L1'] { background: #e6f4ff; color: #1677ff; }
+  &[data-level='L2'] { background: #fff7e6; color: #d46b08; }
+  &[data-level='L3'] { background: #fff1f0; color: #cf1322; }
+}
+.conflict-item {
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed #d9d9d9;
+  &:last-child { border-bottom: none; }
+}
+.conflict-head { margin-bottom: 6px; }
+.conflict-hint { color: #d46b08; margin-top: 4px; }
+.diff-details {
+  margin-top: 6px;
+  summary { cursor: pointer; color: #1677ff; }
+}
+.diff-pre {
+  max-height: 160px;
+  background: #fafafa;
+  padding: 6px;
+  border-radius: 4px;
+}
+
+.composer {
+  border-top: 1px solid var(--ai-border);
+  padding: 10px 12px 12px;
+  background: #fff;
+}
+.composer-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.composer-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.file-input { display: none; }
+.file-name {
+  font-size: 12px;
+  color: #888;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mt { margin-top: 10px; }
+
+:deep(.el-button--primary) {
+  --el-button-bg-color: #1f4b99;
+  --el-button-border-color: #1f4b99;
+  --el-button-hover-bg-color: #163a78;
+  --el-button-hover-border-color: #163a78;
+}
 </style>
+

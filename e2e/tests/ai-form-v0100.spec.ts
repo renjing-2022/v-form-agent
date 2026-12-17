@@ -1,4 +1,5 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import { openAiPanel, clickSubmit, confirmWriteToDesigner } from '../helpers/aiWorkspace'
 
 process.env.EVIDENCE_VERSION = 'v0.10.0'
 
@@ -46,21 +47,6 @@ async function seedDesigner(page: Page, formJson: { widgetList: unknown[]; formC
   }, formJson)
   expect(loaded).toBeTruthy()
   await page.waitForTimeout(300)
-}
-
-async function openAiPanel(page: Page) {
-  await page.getByRole('tab', { name: 'AI', exact: true }).click()
-  await expect(page.locator('.ai-agent-panel')).toBeVisible()
-}
-
-async function clickSubmit(page: Page) {
-  const panel = page.locator('.ai-agent-panel')
-  const send = panel.getByRole('button', { name: '发送', exact: true })
-  if (await send.isVisible().catch(() => false)) {
-    await send.click()
-    return
-  }
-  await panel.getByRole('button', { name: '优化当前表', exact: true }).click()
 }
 
 async function attachEvidence(page: Page, testInfo: TestInfo, observed: string) {

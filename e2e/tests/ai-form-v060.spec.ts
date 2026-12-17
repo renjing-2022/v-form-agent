@@ -1,4 +1,5 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import { openAiPanel, clickSubmit, confirmWriteToDesigner } from '../helpers/aiWorkspace'
 
 const refinePath = '/api/agent/v1/refine'
 
@@ -120,13 +121,8 @@ async function seedDesigner(page: Page, formJson: { widgetList: unknown[]; formC
   await page.waitForTimeout(300)
 }
 
-async function openAiPanel(page: Page) {
-  await page.getByRole('tab', { name: 'AI', exact: true }).click()
-  await expect(page.locator('.ai-agent-panel')).toBeVisible()
-}
-
 async function selectRefineMode(page: Page) {
-  await page.locator('.ai-agent-panel .mode-row').getByText('优化当前表', { exact: true }).click()
+  await page.locator('.ai-agent-panel .mode-chips').getByText('优化当前表', { exact: true }).click()
 }
 
 async function refineCurrent(page: Page, instruction: string) {
@@ -149,7 +145,7 @@ async function refineCurrent(page: Page, instruction: string) {
 
 async function applyToDesigner(page: Page) {
   await expect(page.locator('.ai-agent-panel .el-alert--success')).toBeVisible()
-  await page.getByRole('button', { name: /应用到设计器/ }).click()
+  await confirmWriteToDesigner(page)
   await expect(
     page
       .locator('.el-message__content')
@@ -278,8 +274,8 @@ test(
     // 轻量回归：空画布生成后删备注（与 v0.5 同路径，不依赖重型容器）
     await page.goto('/')
     await expect(page.locator('#formWidgetCanvas')).toBeVisible()
-    await page.getByRole('tab', { name: 'AI', exact: true }).click()
-    await page.locator('.ai-agent-panel .mode-row').getByText('整表生成', { exact: true }).click()
+    await openAiPanel(page)
+    await page.locator('.ai-agent-panel .mode-chips').getByText('整表生成', { exact: true }).click()
     const genPromise = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === '/api/agent/v1/generate' &&

@@ -1,0 +1,8 @@
+case: text-generate-apply
+status: pass
+observed: POST /api/agent/v1/generate returned 200 through the Vite proxy; 7 top-level widgets were visible after explicit apply
+environment: Playwright Chromium; local Windows; agent mock mode; v-form:3130; agent:3140
+sourceRevision: main@eb05b6685f77 (working tree has uncommitted changes)
+capturedAt: 2026-12-17T03:39:13.810Z
+durationMs: 10136
+screenshot: docs/evidence/v0.14.0/text-generate-apply.png

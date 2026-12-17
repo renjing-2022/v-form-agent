@@ -1,0 +1,8 @@
+case: ui-invalid-upload-preserves-canvas
+status: pass
+observed: Empty workbook returned 400 with a visible error; canvas retained 7 top-level widgets
+environment: Playwright Chromium; local Windows; agent mock mode; v-form:3130; agent:3140
+sourceRevision: main@eb05b6685f77 (working tree has uncommitted changes)
+capturedAt: 2026-12-17T03:39:19.719Z
+durationMs: 2686
+screenshot: docs/evidence/v0.14.0/ui-invalid-upload-preserves-canvas.png

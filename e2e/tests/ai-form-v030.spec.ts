@@ -1,21 +1,21 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
-
-const generatePath = '/api/agent/v1/generate'
-const refinePath = '/api/agent/v1/refine'
+import { openAiPanel as openAiWorkspace, clickSubmit, confirmWriteToDesigner } from '../helpers/aiWorkspace'
 
 async function openAiPanel(page: Page) {
   await page.goto('/')
   await expect(page.locator('#formWidgetCanvas')).toBeVisible()
-  await page.getByRole('tab', { name: 'AI', exact: true }).click()
-  await expect(page.locator('.ai-agent-panel')).toBeVisible()
+  await openAiWorkspace(page)
 }
 
+const generatePath = '/api/agent/v1/generate'
+const refinePath = '/api/agent/v1/refine'
+
 async function selectGenerateMode(page: Page) {
-  await page.locator('.ai-agent-panel .mode-row').getByText('整表生成', { exact: true }).click()
+  await page.locator('.ai-agent-panel .mode-chips').getByText('整表生成', { exact: true }).click()
 }
 
 async function selectRefineMode(page: Page) {
-  await page.locator('.ai-agent-panel .mode-row').getByText('优化当前表', { exact: true }).click()
+  await page.locator('.ai-agent-panel .mode-chips').getByText('优化当前表', { exact: true }).click()
 }
 
 async function generateText(page: Page) {
@@ -33,9 +33,9 @@ async function generateText(page: Page) {
 }
 
 async function applyToDesigner(page: Page) {
-  await expect(page.locator('.ai-agent-panel .el-alert--success')).toBeVisible()
-  await expect(page.locator('.ai-agent-panel .preview')).toContainText(/共 \d+ 个控件/)
-  await page.getByRole('button', { name: /应用到设计器/ }).click()
+  await expect(page.locator('.ai-agent-panel .change-card')).toBeVisible()
+  await expect(page.getByRole('button', { name: '确认写入画布' })).toBeEnabled()
+  await confirmWriteToDesigner(page)
   await expect(
     page
       .locator('.el-message__content')
@@ -52,7 +52,7 @@ async function refineCurrent(page: Page, instruction: string) {
       response.request().method() === 'POST',
   )
   await page.locator('.ai-agent-panel textarea').fill(instruction)
-  await page.getByRole('button', { name: '优化当前表', exact: true }).click()
+  await clickSubmit(page)
   return responsePromise
 }
 

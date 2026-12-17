@@ -1,0 +1,8 @@
+case: cat-alias-ambiguous-clarify-e2e
+status: pass
+observed: 文本框歧义→create.type input→generated candidate; canvas unchanged until apply; plan=plan_mxr0gn83_3cyrk7ci
+environment: Playwright Chromium; local Windows; agent mock mode; v-form:3130; agent:3140
+sourceRevision: main@eb05b6685f77 (working tree has uncommitted changes)
+capturedAt: 2026-12-17T03:39:51.110Z
+durationMs: 10495
+screenshot: docs/evidence/v0.14.0/cat-alias-ambiguous-clarify-e2e.png

@@ -165,14 +165,6 @@
         </el-scrollbar>
       </el-tab-pane>
 
-      <el-tab-pane label="AI" name="3">
-        <el-scrollbar class="setting-scrollbar">
-          <ai-chat
-            :get-current-form-json="getCurrentFormJsonForAi"
-            @apply="applyAiFormJson"
-          ></ai-chat>
-        </el-scrollbar>
-      </el-tab-pane>
       <el-tab-pane :label="i18nt('designer.setting.dataSource')" name="4">
         <el-scrollbar class="ds-setting-scrollbar">
           <data-source-setting :designer="designer" :form-config="formConfig">
@@ -225,7 +217,6 @@ import PropertyEditors from "./property-editor/index";
 import FormSetting from "./form-setting";
 import DataSourceSetting from "./data-source-setting";
 import WidgetProperties from "./propertyRegister";
-import AiChat from "@/components/AiChat/index";
 import { addWindowResizeHandler } from "@/utils/util";
 import i18n from "@/utils/i18n";
 import emitter from "@/utils/emitter";
@@ -241,11 +232,11 @@ export default {
   components: {
     CodeEditor,
     FormSetting,
-    AiChat,
     DataSourceSetting,
 
     ...PropertyEditors,
   },
+  emits: ["edit-event-handler"],
   props: {
     designer: Object,
     selectedWidget: Object,
@@ -629,6 +620,7 @@ export default {
   font-weight: bold;
   color: $--color-primary;
 }
+
 </style>
 
 <style lang="scss">

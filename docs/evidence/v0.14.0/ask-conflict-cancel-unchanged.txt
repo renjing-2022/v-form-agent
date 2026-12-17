@@ -1,0 +1,8 @@
+case: ask-conflict-cancel-unchanged
+status: pass
+observed: single conflict cancel → preview 422 + apply not applied; canvas unchanged; onChange handwritten
+environment: Playwright Chromium; local Windows; agent mock mode; v-form:3130; agent:3140
+sourceRevision: main@eb05b6685f77 (working tree has uncommitted changes)
+capturedAt: 2026-12-17T03:38:53.119Z
+durationMs: 9801
+screenshot: docs/evidence/v0.14.0/ask-conflict-cancel-unchanged.png

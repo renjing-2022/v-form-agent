@@ -49,7 +49,12 @@
 
       <el-container class="center-layout-container">
         <el-header class="toolbar-header">
-          <toolbar-panel :designer="designer" :global-dsv="globalDsv" ref="toolbarRef">
+          <toolbar-panel
+            :designer="designer"
+            :global-dsv="globalDsv"
+            ref="toolbarRef"
+            @open-ai-workspace="openAiWorkspace"
+          >
             <template v-for="(idx, slotName) in $slots" #[slotName]>
               <slot :name="slotName"></slot>
             </template>
@@ -57,7 +62,13 @@
         </el-header>
         <el-main class="form-widget-main">
           <el-scrollbar class="container-scroll-bar">
-            <v-form-widget :designer="designer" :form-config="designer.formConfig" :global-dsv="globalDsv" ref="formRef">
+            <v-form-widget
+              :designer="designer"
+              :form-config="designer.formConfig"
+              :global-dsv="globalDsv"
+              ref="formRef"
+              @open-ai-workspace="openAiWorkspace"
+            >
             </v-form-widget>
           </el-scrollbar>
         </el-main>
@@ -70,9 +81,28 @@
         </el-icon>
       </div>
 
-      <el-aside v-show="rightAsideVisible" class="setting-panel">
-        <setting-panel :designer="designer" :selected-widget="designer.selectedWidget" :global-dsv="globalDsv"
-                       :form-config="designer.formConfig" @edit-event-handler="testEEH" />
+      <el-aside
+        v-show="rightAsideVisible || aiWorkspaceOpen"
+        class="setting-panel"
+        :class="{ 'ai-dock-aside': aiWorkspaceOpen }"
+        :width="aiAsideWidth"
+      >
+        <setting-panel
+          v-show="!aiWorkspaceOpen"
+          ref="settingPanelRef"
+          :designer="designer"
+          :selected-widget="designer.selectedWidget"
+          :global-dsv="globalDsv"
+          :form-config="designer.formConfig"
+          @edit-event-handler="testEEH"
+        />
+        <ai-workspace
+          v-if="aiWorkspaceOpen"
+          :get-current-form-json="getCurrentFormJsonForAi"
+          @close="closeAiWorkspace"
+          @apply="applyAiFormJsonFromWorkspace"
+          @width-change="onAiDockWidthChange"
+        />
       </el-aside>
     </el-container>
 
@@ -84,6 +114,7 @@
   import ToolbarPanel from './toolbar-panel/index'
   import SettingPanel from './setting-panel/index'
   import VFormWidget from './form-widget/index'
+  import AiWorkspace from '@/components/AiWorkspace/index.vue'
   import {createDesigner} from "@/components/form-designer/designer"
   import {
     deepClone, getQueryParam, getAllContainerWidgets,
@@ -110,6 +141,7 @@
       ToolbarPanel,
       SettingPanel,
       VFormWidget,
+      AiWorkspace,
       CaretLeft,
       CaretRight,
     },
@@ -213,6 +245,8 @@
 
         leftAsideVisible: true,
         rightAsideVisible: true,
+        aiWorkspaceOpen: false,
+        aiDockWidthPx: 700,
 
         widgetPanelKey: 'widgetPanel' + generateId(),
       }
@@ -228,6 +262,12 @@
       }
     },
     computed: {
+      aiAsideWidth() {
+        // el-aside 用 width prop 写死内联宽度；Dock 模式必须走 prop，style 会被默认 300px 盖住
+        if (this.aiWorkspaceOpen) return `${this.aiDockWidthPx}px`
+        return '300px'
+      },
+
       vfProductName() {
         return (this.designerConfig && this.designerConfig.productName) || 'VForm Pro'
       },
@@ -236,7 +276,6 @@
         return (this.designerConfig && this.designerConfig.productTitle) ||
             this.i18nt('application.productTitle')
       }
-
     },
     created() {
       this.designer.initDesigner( !!this.designerConfig.resetFormJson )
@@ -278,6 +317,42 @@
       testEEH(eventName, eventParams) {
         console.log('test', eventName)
         console.log('test222222', eventParams)
+      },
+
+      openAiWorkspace() {
+        this.aiWorkspaceOpen = true
+        this.rightAsideVisible = true
+      },
+
+      closeAiWorkspace() {
+        this.aiWorkspaceOpen = false
+        this.aiDockWidthPx = 700
+      },
+
+      onAiDockWidthChange(widthPx) {
+        this.aiDockWidthPx = Number(widthPx) || 700
+      },
+
+      getCurrentFormJsonForAi() {
+        const panel = this.$refs.settingPanelRef
+        if (panel && typeof panel.getCurrentFormJsonForAi === 'function') {
+          return panel.getCurrentFormJsonForAi()
+        }
+        return {
+          widgetList: JSON.parse(JSON.stringify(this.designer.widgetList || [])),
+          formConfig: JSON.parse(JSON.stringify(this.designer.formConfig || {})),
+        }
+      },
+
+      applyAiFormJsonFromWorkspace(formJson) {
+        const panel = this.$refs.settingPanelRef
+        if (panel && typeof panel.applyAiFormJson === 'function') {
+          panel.applyAiFormJson(formJson)
+          return
+        }
+        if (!this.designer || typeof this.designer.loadFormJson !== 'function') return
+        const ok = this.designer.loadFormJson(formJson)
+        if (ok) this.designer.emitHistoryChange()
       },
 
       showLink(configName) {
@@ -749,6 +824,12 @@
         display: flex;
         flex-basis: auto;
         min-width: 750px;
+
+        &.ai-dock-aside {
+          min-width: 0 !important;
+          max-width: 80vw;
+          flex-shrink: 0;
+        }
 
         :deep(.setting-panel-container) {
           padding: 0;

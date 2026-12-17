@@ -1,4 +1,5 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import { openAiPanel, clickSubmit, confirmWriteToDesigner } from '../helpers/aiWorkspace'
 
 process.env.EVIDENCE_VERSION = 'v0.8.0'
 
@@ -498,15 +499,12 @@ test(
 )
 
 async function runAiChatEventFlow(page: Page, instruction: string) {
-  await page.getByRole('tab', { name: 'AI', exact: true }).click()
-  await expect(page.locator('.ai-agent-panel')).toBeVisible()
-  await page.locator('.ai-agent-panel .mode-row').getByText('优化当前表', { exact: true }).click()
+  await openAiPanel(page)
+  await page.locator('.ai-agent-panel .mode-chips').getByText('优化当前表', { exact: true }).click()
   await page.locator('.ai-agent-panel textarea').fill(instruction)
-  await page.getByRole('button', { name: '优化当前表', exact: true }).click()
-  await expect(page.getByRole('button', { name: '生成交互代码' })).toBeEnabled({ timeout: 15_000 })
-  await expect(page.getByRole('button', { name: /应用到设计器/ })).toBeDisabled()
+  await clickSubmit(page)
+  await expect(page.getByRole('button', { name: /确认写入画布|应用到设计器/ })).toBeDisabled()
   await expect(page.getByRole('button', { name: '确认写入画布' })).toBeDisabled()
-  await page.getByRole('button', { name: '生成交互代码' }).click()
   await expect(page.getByRole('button', { name: '在预览中验证' })).toBeEnabled({ timeout: 15_000 })
   await expect(page.getByRole('button', { name: '确认写入画布' })).toBeDisabled()
   await page.getByRole('button', { name: '在预览中验证' }).click()

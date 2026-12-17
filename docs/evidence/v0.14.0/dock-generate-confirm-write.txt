@@ -1,0 +1,8 @@
+case: dock-generate-confirm-write
+status: pass
+observed: generate leaves canvas unchanged until confirm write; after confirm widgets appear
+environment: Playwright Chromium; local Windows; agent mock mode; v-form:3130; agent:3140
+sourceRevision: main@eb05b6685f77 (working tree has uncommitted changes)
+capturedAt: 2026-12-17T03:38:11.722Z
+durationMs: 3129
+screenshot: docs/evidence/v0.14.0/dock-generate-confirm-write.png

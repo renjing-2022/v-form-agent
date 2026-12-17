@@ -5,7 +5,12 @@
              :class="[customClass, layoutType + '-layout']" :size="size" :validate-on-rule-change="false">
 
       <template v-if="designer.widgetList.length === 0">
-        <div class="no-widget-hint">{{i18nt('designer.noWidgetHint')}}</div>
+        <div class="no-widget-hint">
+          <div>{{i18nt('designer.noWidgetHint')}}</div>
+          <el-button type="primary" link class="ai-canvas-cta" @click="$emit('open-ai-workspace')">
+            用 AI 助手生成表单
+          </el-button>
+        </div>
       </template>
 
       <div class="form-widget-canvas" id="formWidgetCanvas">
@@ -45,6 +50,7 @@
     components: {
       ...FieldComponents,
     },
+    emits: ['open-ai-workspace'],
     props: {
       designer: Object,
       formConfig: Object,
@@ -257,11 +263,17 @@
         bottom: 0;
         height: 100%;
         display: flex;
+        flex-direction: column;
         align-items: center;
         justify-content: center;
+        gap: 12px;
         text-align: center;
         font-size: 18px;
         color: #999999;
+
+        .ai-canvas-cta {
+          font-size: 14px;
+        }
       }
 
       .form-widget-canvas {

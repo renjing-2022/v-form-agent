@@ -1,4 +1,5 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import { openAiPanel, clickSubmit, confirmWriteToDesigner } from '../helpers/aiWorkspace'
 
 const eventPath = '/api/agent/v1/event'
 const refinePath = '/api/agent/v1/refine'
@@ -69,13 +70,8 @@ async function seedDesigner(page: Page, formJson: { widgetList: unknown[]; formC
   await page.waitForTimeout(300)
 }
 
-async function openAiPanel(page: Page) {
-  await page.getByRole('tab', { name: 'AI', exact: true }).click()
-  await expect(page.locator('.ai-agent-panel')).toBeVisible()
-}
-
 async function selectRefineMode(page: Page) {
-  await page.locator('.ai-agent-panel .mode-row').getByText('优化当前表', { exact: true }).click()
+  await page.locator('.ai-agent-panel .mode-chips').getByText('优化当前表', { exact: true }).click()
 }
 
 async function submitOptimize(page: Page, instruction: string) {
@@ -130,7 +126,7 @@ test.skip(
 
     await expect(page.locator('.ai-agent-panel .warnings-title')).toContainText('澄清问题')
     await expect(page.locator('.ai-agent-panel .warnings li').first()).toBeVisible()
-    await expect(page.getByRole('button', { name: /应用到设计器/ })).toBeDisabled()
+    await expect(page.getByRole('button', { name: /确认写入画布|应用到设计器/ })).toBeDisabled()
 
     await attachEvidence(
       page,
@@ -172,7 +168,7 @@ test.skip(
     expect(String(body.summary || '')).toMatch(/不写入事件/)
 
     await expect(page.locator('.ai-agent-panel .el-alert--info, .ai-agent-panel .el-alert--warning').first()).toBeVisible()
-    await expect(page.getByRole('button', { name: /应用到设计器/ })).toBeDisabled()
+    await expect(page.getByRole('button', { name: /确认写入画布|应用到设计器/ })).toBeDisabled()
 
     await attachEvidence(
       page,

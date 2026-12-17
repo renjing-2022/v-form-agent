@@ -1,0 +1,188 @@
+{
+  "$schema": "https://raw.githubusercontent.com/wzf1997/delivery-harness/main/schemas/evidence.schema.json",
+  "schemaVersion": 1,
+  "version": "v0.14.0",
+  "documents": [
+    {
+      "documentId": "ai-form-fullscreen-agent-workspace-prd",
+      "requirementIds": [
+        "fr-1-dock-entry-collapse",
+        "fr-2-width-modes",
+        "fr-3-conversation-ux",
+        "fr-4-send-vs-write",
+        "fr-5-duty-boundary",
+        "ac-1-open-collapse",
+        "ac-2-width-preview",
+        "ac-3-generate-confirm",
+        "ac-4-excel-clarify-conflict",
+        "ac-5-send-no-write",
+        "ac-6-e2e-dock-entry"
+      ]
+    },
+    {
+      "documentId": "ai-form-fullscreen-agent-workspace-design",
+      "requirementIds": [
+        "td-1-dock-shell",
+        "td-2-width-aside",
+        "td-3-candidate-isolation",
+        "td-4-no-ai-tab"
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "fr-1-dock-entry-collapse",
+      "description": "工具栏/空画布打开 AI Dock；收起未写入时画布不变；无属性区 AI Tab",
+      "caseIds": ["dock-open-collapse-no-write"]
+    },
+    {
+      "id": "fr-2-width-modes",
+      "description": "窄/宽/双栏可切换；双栏含候选预览",
+      "caseIds": ["dock-width-modes"]
+    },
+    {
+      "id": "fr-3-conversation-ux",
+      "description": "澄清/冲突以消息流卡片完成；澄清后画布仍未写入",
+      "caseIds": ["cat-alias-ambiguous-clarify-e2e", "ask-conflict-cancel-unchanged"]
+    },
+    {
+      "id": "fr-4-send-vs-write",
+      "description": "发送只产候选；确认写入才更新画布",
+      "caseIds": ["dock-generate-confirm-write", "text-generate-apply"]
+    },
+    {
+      "id": "fr-5-duty-boundary",
+      "description": "Dock 负责生成与确认写入；入口不再挂在属性 Tab",
+      "caseIds": ["dock-open-collapse-no-write", "text-generate-apply"]
+    },
+    {
+      "id": "ac-1-open-collapse",
+      "description": "工具栏打开 Dock；收起未写入画布不变",
+      "caseIds": ["dock-open-collapse-no-write"]
+    },
+    {
+      "id": "ac-2-width-preview",
+      "description": "窄/宽/双栏可切换；双栏可见预览",
+      "caseIds": ["dock-width-modes"]
+    },
+    {
+      "id": "ac-3-generate-confirm",
+      "description": "整表生成后确认写入才更新画布",
+      "caseIds": ["dock-generate-confirm-write"]
+    },
+    {
+      "id": "ac-4-excel-clarify-conflict",
+      "description": "Excel、澄清、冲突路径在 Dock 内可完成",
+      "caseIds": [
+        "ui-excel-canvas-apply-e2e",
+        "ui-invalid-upload-preserves-canvas",
+        "cat-alias-ambiguous-clarify-e2e",
+        "ask-conflict-cancel-unchanged"
+      ]
+    },
+    {
+      "id": "ac-5-send-no-write",
+      "description": "发送不写画布；确认写入与发送分离",
+      "caseIds": ["dock-generate-confirm-write"]
+    },
+    {
+      "id": "ac-6-e2e-dock-entry",
+      "description": "关键 E2E 入口改为 Dock，行为断言保持",
+      "caseIds": ["text-generate-apply", "ui-excel-canvas-apply-e2e"]
+    },
+    {
+      "id": "td-1-dock-shell",
+      "description": "AiWorkspace Dock 壳：顶栏 + 对话；双栏 PreviewPane",
+      "caseIds": ["dock-open-collapse-no-write", "dock-width-modes"]
+    },
+    {
+      "id": "td-2-width-aside",
+      "description": "窄/宽/双栏宽度切换且 aside 跟随",
+      "caseIds": ["dock-width-modes"]
+    },
+    {
+      "id": "td-3-candidate-isolation",
+      "description": "候选 formJson 与画布真源隔离；确认写入后才落地",
+      "caseIds": ["dock-generate-confirm-write", "cat-alias-ambiguous-clarify-e2e"]
+    },
+    {
+      "id": "td-4-no-ai-tab",
+      "description": "移除 setting-panel AI Tab；入口仅工具栏/空画布 CTA",
+      "caseIds": ["dock-open-collapse-no-write"]
+    }
+  ],
+  "cases": [
+    {
+      "id": "dock-open-collapse-no-write",
+      "title": "工具栏打开 Dock；无 AI Tab；收起未写入画布不变",
+      "status": "pass",
+      "evidence": [
+        "docs/evidence/v0.14.0/dock-open-collapse-no-write.txt",
+        "docs/evidence/v0.14.0/dock-open-collapse-no-write.png"
+      ]
+    },
+    {
+      "id": "dock-width-modes",
+      "title": "窄/宽/双栏切换；双栏出现预览区",
+      "status": "pass",
+      "evidence": [
+        "docs/evidence/v0.14.0/dock-width-modes.txt",
+        "docs/evidence/v0.14.0/dock-width-modes.png"
+      ]
+    },
+    {
+      "id": "dock-generate-confirm-write",
+      "title": "整表生成后确认写入才更新画布；发送不写画布",
+      "status": "pass",
+      "evidence": [
+        "docs/evidence/v0.14.0/dock-generate-confirm-write.txt",
+        "docs/evidence/v0.14.0/dock-generate-confirm-write.png"
+      ]
+    },
+    {
+      "id": "text-generate-apply",
+      "title": "自然语言生成经 Dock 入口确认写入画布",
+      "status": "pass",
+      "evidence": [
+        "docs/evidence/v0.14.0/text-generate-apply.txt",
+        "docs/evidence/v0.14.0/text-generate-apply.png"
+      ]
+    },
+    {
+      "id": "ui-excel-canvas-apply-e2e",
+      "title": "Excel 评估量表经 Dock 生成并写入画布",
+      "status": "pass",
+      "evidence": [
+        "docs/evidence/v0.14.0/ui-excel-canvas-apply-e2e.txt",
+        "docs/evidence/v0.14.0/ui-excel-canvas-apply-e2e.png"
+      ]
+    },
+    {
+      "id": "ui-invalid-upload-preserves-canvas",
+      "title": "空 Excel 报错且不破坏已有画布（Dock）",
+      "status": "pass",
+      "evidence": [
+        "docs/evidence/v0.14.0/ui-invalid-upload-preserves-canvas.txt",
+        "docs/evidence/v0.14.0/ui-invalid-upload-preserves-canvas.png"
+      ]
+    },
+    {
+      "id": "cat-alias-ambiguous-clarify-e2e",
+      "title": "澄清卡片选 input → generated candidate；画布未写",
+      "status": "pass",
+      "evidence": [
+        "docs/evidence/v0.14.0/cat-alias-ambiguous-clarify-e2e.txt",
+        "docs/evidence/v0.14.0/cat-alias-ambiguous-clarify-e2e.png"
+      ]
+    },
+    {
+      "id": "ask-conflict-cancel-unchanged",
+      "title": "事件冲突全部 cancel 后画布不变（Dock）",
+      "status": "pass",
+      "evidence": [
+        "docs/evidence/v0.14.0/ask-conflict-cancel-unchanged.txt",
+        "docs/evidence/v0.14.0/ask-conflict-cancel-unchanged.png"
+      ]
+    }
+  ]
+}
