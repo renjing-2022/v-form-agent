@@ -36,6 +36,6 @@
 
 ## 5. DeliveryGuard
 
-- [ ] 实现完成后回填 version `sources`（真实 commit / branch）
+- [x] 实现完成后回填 version `sources`（真实 commit / branch）
 - [x] 完成 acceptance evidence 与报告
-- [ ] OpenSpec 任务全部勾选后将 `openSpec.status` 推进为 `applied`（再归档）
+- [x] OpenSpec 任务全部勾选后将 `openSpec.status` 推进为 `applied`（再归档）

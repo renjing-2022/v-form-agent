@@ -6,7 +6,7 @@
 | 类型 | product-requirement |
 | 目标版本 | `v0.14.0` |
 | 修订 | 2（2026-12-17：布局决策由 C 全屏改为 **B Agent Dock**） |
-| 状态 | implemented（acceptance evidence 已齐；sources / acceptance passed / openSpec applied 待提交回填） |
+| 状态 | verified（sources submitted；acceptance passed；OpenSpec applied；release pending） |
 | 关联 OpenSpec | `ai-form-fullscreen-agent-workspace`（changeId 保留；内容已对齐 Dock） |
 | 前置版本 | `v0.13.0` released |
 | 设计图 | `docs/design/mockups/` |
