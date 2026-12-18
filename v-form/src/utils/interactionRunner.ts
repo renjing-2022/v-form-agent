@@ -167,6 +167,21 @@ async function settle(extraMs = 0) {
   await sleep(Math.min(extraMs || 120, 5000))
 }
 
+/** act 是否会触发字段 change（进而跑 form.onFormDataChange） */
+function actFiresValueChange(act: Array<Record<string, unknown>>): boolean {
+  return act.some(
+    (step) =>
+      'input' in step ||
+      'clear' in step ||
+      'select' in step ||
+      'toggle' in step ||
+      'rate' in step ||
+      'slide' in step ||
+      'pickDate' in step ||
+      'pickTime' in step,
+  )
+}
+
 function readActual(
   formRef: VFormLike,
   asserts: Array<Record<string, unknown>>,
@@ -272,9 +287,11 @@ export async function runInteractionScenariosOnPreview(params: {
   try {
     for (const sc of params.scenarios) {
       try {
-        // arrange
+        // arrange：先静默写入，避免连环触发；若 act 不再改字段值则 flush 一次 change，
+        // 否则 form.onFormDataChange / 依赖 change 的联动不会跑，总分断言会一直是 0。
         const values = sc.arrange?.values || {}
-        for (const [name, val] of Object.entries(values)) {
+        const arranged = Object.entries(values)
+        for (const [name, val] of arranged) {
           params.formRef.setFieldValue?.(name, val, true)
         }
         if (sc.arrange?.activeTab !== undefined) {
@@ -289,7 +306,14 @@ export async function runInteractionScenariosOnPreview(params: {
         }
 
         let valid: boolean | undefined
-        for (const step of sc.act || []) {
+        const act = sc.act || []
+        // arrange 全静默；若 act 不再改字段值，补一次 change flush，否则联动/求和断言恒失败
+        if (arranged.length && !actFiresValueChange(act)) {
+          const [flushName, flushVal] = arranged[arranged.length - 1]
+          params.formRef.setFieldValue?.(flushName, flushVal, false)
+          await settle(80)
+        }
+        for (const step of act) {
           if ('input' in step) {
             params.formRef.setFieldValue?.(String(step.input), step.value, false)
           } else if ('clear' in step) {

@@ -474,14 +474,19 @@ const canVerifyCurrent = computed(() => {
   )
 })
 
-const canContinueToolAgent = computed(
-  () =>
-    Boolean(lastToolAgent.value?.formJsonCandidate) &&
-    Boolean(lastToolAgent.value?.verificationReport || lastToolAgent.value?.previewReport) &&
-    !interactionVerifiedPass.value &&
-    !loading.value &&
-    (lastToolAgent.value?.stepsUsed || 0) < (lastToolAgent.value?.maxSteps || 15),
-)
+const canContinueToolAgent = computed(() => {
+  const ta = lastToolAgent.value
+  if (!ta?.formJsonCandidate?.widgetList?.length) return false
+  if (loading.value || interactionVerifiedPass.value) return false
+  // 步数用尽 / 失败 / 预览未过 / JSON 解析错误后均可再开一轮
+  return (
+    ta.status === 'step_budget_exhausted' ||
+    ta.status === 'generated' ||
+    ta.status === 'failed' ||
+    ta.status === 'error' ||
+    Boolean(ta.verificationReport || ta.previewReport)
+  )
+})
 const canRepairInteraction = computed(
   () =>
     Boolean(lastInteraction.value?.status === 'generated') &&
@@ -1117,26 +1122,46 @@ async function onContinueToolAgent() {
   if (!current) return
   loading.value = true
   try {
+    const prev = lastToolAgent.value
+    const budgetExhausted =
+      prev.status === 'step_budget_exhausted' ||
+      (prev.stepsUsed || 0) >= (prev.maxSteps || 15)
     const data = await toolAgentFormByAgent({
       action: 'continue',
-      instruction: lastInteractionInstruction.value || '根据预览错误继续修复',
+      instruction:
+        lastInteractionInstruction.value ||
+        (prev.verificationReport && !prev.verificationReport.pass
+          ? '根据预览错误继续修复候选'
+          : '继续完成用户目标，补全未完成的事件与场景'),
       currentFormJson: current,
-      formJsonCandidate: lastToolAgent.value.formJsonCandidate,
-      handlers: lastToolAgent.value.handlers,
-      scenarios: lastToolAgent.value.scenarios,
-      toolTraces: lastToolAgent.value.toolTraces,
-      stepsUsed: lastToolAgent.value.stepsUsed,
-      maxSteps: lastToolAgent.value.maxSteps,
-      verificationReport: lastToolAgent.value.verificationReport,
+      formJsonCandidate: prev.formJsonCandidate,
+      handlers: prev.handlers,
+      scenarios: prev.scenarios,
+      // 保留轨迹供模型参考，但步数预算重新从 0 起算
+      toolTraces: prev.toolTraces,
+      stepsUsed: 0,
+      maxSteps: prev.maxSteps || 15,
+      verificationReport: prev.verificationReport || prev.previewReport,
       messages: messages.value.slice(-20),
     })
     lastToolAgent.value = {
+      ...prev,
       ...data,
+      formJsonCandidate: data.formJsonCandidate || prev.formJsonCandidate,
+      handlers: data.handlers?.length ? data.handlers : prev.handlers,
+      scenarios: data.scenarios?.length ? data.scenarios : prev.scenarios,
+      // 累计展示：本轮 traces 接在历史后（服务端已含历史+新步时可直接用）
+      toolTraces: data.toolTraces?.length ? data.toolTraces : prev.toolTraces,
       verificationReport: undefined,
     }
     interactionVerifiedPass.value = false
-    messages.value.push({ role: 'assistant', content: data.summary || '已继续修补' })
-    ElMessage.info('已返回新候选，请重新预览验证')
+    messages.value.push({
+      role: 'assistant',
+      content:
+        (budgetExhausted ? '已重新分配步数预算并继续修补。' : '') +
+        (data.summary || '已继续修补'),
+    })
+    ElMessage.info('已继续修补，请重新预览验证')
   } catch (e: any) {
     error.value = e?.message || '继续修补失败'
     emit('AiError')

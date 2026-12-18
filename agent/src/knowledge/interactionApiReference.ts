@@ -56,7 +56,7 @@ export const FORM_APIS: ApiEntry[] = [
     owner: 'form',
     name: 'setFieldValue',
     signature: 'setFieldValue(fieldName, fieldValue, disableChangeEvent = false)',
-    note: '验证前置值时传 disableChangeEvent=true 避免连环触发',
+    note: '验证 arrange 前置值时传 disableChangeEvent=true；runner 在 act 未改值时会再 flush 一次 false 以触发 onFormDataChange',
     source: 'v-form/src/components/form-render/index.vue',
   },
   {

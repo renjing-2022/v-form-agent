@@ -22,6 +22,47 @@ function truncate(text: string, max = 4000): string {
   return `${text.slice(0, max)}…[truncated]`
 }
 
+function extractJsonObject(raw: string): unknown {
+  let text = String(raw || '')
+    .replace(/^\uFEFF/, '')
+    .replace(/```json\s*/gi, '```')
+    .trim()
+  // 去掉常见 thinking / 围栏噪声
+  text = text.replace(/```/g, '\n').trim()
+  const candidates: string[] = []
+  if (text) candidates.push(text)
+  const first = text.indexOf('{')
+  const last = text.lastIndexOf('}')
+  if (first >= 0 && last > first) candidates.push(text.slice(first, last + 1))
+  // 贪婪匹配多个 {...}，取最长可解析者
+  const matches = text.match(/\{[\s\S]*?\}(?=\s*(?:\{|$))/g) || []
+  for (const m of matches) candidates.push(m)
+  const greedy = text.match(/\{[\s\S]*\}/g) || []
+  for (const m of greedy) candidates.push(m)
+
+  let lastErr: Error | null = null
+  const tried = new Set<string>()
+  for (const c of candidates) {
+    const key = c.slice(0, 200)
+    if (tried.has(key)) continue
+    tried.add(key)
+    try {
+      return JSON.parse(c)
+    } catch (e) {
+      lastErr = e instanceof Error ? e : new Error(String(e))
+      // 尝试修常见尾逗号
+      try {
+        return JSON.parse(c.replace(/,\s*([}\]])/g, '$1'))
+      } catch (e2) {
+        lastErr = e2 instanceof Error ? e2 : new Error(String(e2))
+      }
+    }
+  }
+  throw new Error(
+    `Tool-Agent 响应不是 JSON: ${(lastErr?.message || 'empty').slice(0, 120)}; preview=${JSON.stringify(String(raw || '').slice(0, 180))}`,
+  )
+}
+
 function parseAgentDecision(raw: string): {
   type: 'tool_call' | 'finish' | 'clarify'
   name?: string
@@ -30,18 +71,10 @@ function parseAgentDecision(raw: string): {
   scenarios?: InteractionScenario[]
   questions?: string[]
 } {
-  const cleaned = raw
-    .replace(/^```json\s*/i, '')
-    .replace(/^```\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim()
-  let obj: any
-  try {
-    obj = JSON.parse(cleaned)
-  } catch {
-    const m = cleaned.match(/\{[\s\S]*\}/)
-    if (!m) throw new Error('Tool-Agent 响应不是 JSON')
-    obj = JSON.parse(m[0])
+  const parsed = extractJsonObject(raw)
+  const obj = (Array.isArray(parsed) ? parsed[0] : parsed) as Record<string, unknown>
+  if (!obj || typeof obj !== 'object') {
+    throw new Error('Tool-Agent JSON 根节点无效')
   }
   const type = String(obj.type || obj.action || '').toLowerCase()
   if (type === 'tool_call' || type === 'tool' || obj.tool || obj.name) {
@@ -58,10 +91,11 @@ function parseAgentDecision(raw: string): {
       questions: Array.isArray(obj.questions) ? obj.questions.map(String) : [],
     }
   }
+  // 无 type 但有 summary → finish；否则仍 finish 以免空转
   return {
     type: 'finish',
     summary: String(obj.summary || '完成'),
-    scenarios: Array.isArray(obj.scenarios) ? obj.scenarios : undefined,
+    scenarios: Array.isArray(obj.scenarios) ? (obj.scenarios as InteractionScenario[]) : undefined,
   }
 }
 
@@ -71,6 +105,9 @@ function systemPrompt(): string {
     '只改当前表单，不改框架源码，禁止网络请求。',
     '类型规则：number/表单项 → setFieldValue；static-text → setWidgetOption(textContent)；html-text → setWidgetOption(htmlContent)。',
     '控件 id 与 name 不同时，事件 target 必须用 name。tab-pane 上的逻辑事件应写到父 tab 或 form 级合适事件。',
+    '多字段求和/联动：优先一个 form.onFormDataChange（setFieldValue 写 number 总分）；不要默认拆成每个 radio.onChange，除非用户明确要求。',
+    'onFormDataChange 参数含 formModel；求和用 Number(formModel[name] ?? this.getFieldValue(name) ?? 0)，写总分用 this.setFieldValue(target, sum)；值未变则不要 set，防循环。',
+    'scenarios：arrange.values 填齐参与计算的字段；assert 写期望总分。act 可空（客户端会 flush 一次 change）；若写 act，用 select/input 触发变更。',
     '每步只能输出一个 JSON 对象，且必须是以下之一：',
     '1) {"type":"tool_call","name":"<tool>","arguments":{...}}',
     '2) {"type":"finish","summary":"...","scenarios":[...可选]}',
@@ -85,8 +122,27 @@ function systemPrompt(): string {
 async function decideNext(
   messages: ChatMessage[],
 ): Promise<ReturnType<typeof parseAgentDecision>> {
-  const raw = await chatCompletion(messages)
-  return parseAgentDecision(raw)
+  let lastErr: Error | null = null
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const raw = await chatCompletion(
+        attempt === 0
+          ? messages
+          : [
+              ...messages,
+              {
+                role: 'user',
+                content:
+                  '上一步输出无法解析为 JSON。请只输出一个 JSON 对象，不要 Markdown、不要解释。格式必须是 {"type":"tool_call"|"finish"|"clarify",...}',
+              },
+            ],
+      )
+      return parseAgentDecision(raw)
+    } catch (err) {
+      lastErr = err instanceof Error ? err : new Error(String(err))
+    }
+  }
+  throw lastErr || new Error('Tool-Agent 决策失败')
 }
 
 function pushToolTrace(
@@ -150,7 +206,12 @@ export async function runToolAgentLoop(input: RunToolAgentInput): Promise<ToolAg
 
   const historyNotes = (input.messages || [])
     .slice(-6)
-    .map((m) => `${m.role}: ${m.content}`)
+    .map((m) => `${m.role}: ${truncate(m.content, 500)}`)
+    .join('\n')
+
+  const priorTraceSummary = (input.toolTraces || [])
+    .slice(-12)
+    .map((t) => `#${t.step} ${t.tool} ok=${t.ok} ${truncate(t.summary, 120)}`)
     .join('\n')
 
   const messages: ChatMessage[] = [
@@ -160,10 +221,14 @@ export async function runToolAgentLoop(input: RunToolAgentInput): Promise<ToolAg
       content: [
         `用户目标：${input.instruction}`,
         historyNotes ? `最近对话：\n${historyNotes}` : '',
-        input.verificationReport
-          ? `客户端预览报告：${truncate(JSON.stringify(input.verificationReport), 3000)}`
+        priorTraceSummary ? `上一轮工具轨迹摘要（勿重复无进展步骤）：\n${priorTraceSummary}` : '',
+        input.handlers?.length
+          ? `当前已有 handlers：${input.handlers.map((h) => `${h.target}.${h.eventKey}`).join(', ')}`
           : '',
-        '请开始调用工具。先了解表单结构再改。',
+        input.verificationReport
+          ? `客户端预览报告：${truncate(JSON.stringify(input.verificationReport), 2000)}`
+          : '',
+        '请立刻输出 JSON 决策（tool_call / finish / clarify）。优先 patch_event 完成目标，避免重复只读工具。',
       ]
         .filter(Boolean)
         .join('\n\n'),

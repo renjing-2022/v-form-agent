@@ -1,0 +1,25 @@
+case: tool-agent-continue-live
+commit: babc0e639276
+observed: r1.status=step_budget_exhausted; r1.steps=3; r2.status=generated; r2.steps=2; r2.error=; handler_setFieldValue=true; handlers=form.onFormDataChange; ok=true
+at: 2026-12-18T02:28:45.982Z
+
+--- r2 summary ---
+已检查并完成：form.onFormDataChange 中按 tab 分组求和，A区 a_total = a_q1 + a_q2，B区 b_total = b_q1 + b_q2（非数值/空值按 0 处理），静态冒烟通过。
+
+--- form.onFormDataChange ---
+const sum = (names) => names.reduce((acc, n) => {
+  const v = formModel[n];
+  return acc + (typeof v === 'number' ? v : (v === '' || v === null || v === undefined ? 0 : Number(v) || 0));
+}, 0);
+this.setFieldValue('a_total', sum(['a_q1', 'a_q2']));
+this.setFieldValue('b_total', sum(['b_q1', 'b_q2']));
+
+--- handlers ---
+form.onFormDataChange
+const sum = (names) => names.reduce((acc, n) => {
+  const v = formModel[n];
+  return acc + (typeof v === 'number' ? v : (v === '' || v === null || v === undefined ? 0 : Number(v) || 0));
+}, 0);
+this.setFieldValue('a_total', sum(['a_q1', 'a_q2']));
+this.setFieldValue('b_total', sum(['b_q1', 'b_q2']));
+

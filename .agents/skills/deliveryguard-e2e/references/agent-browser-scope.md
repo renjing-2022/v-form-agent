@@ -43,7 +43,7 @@ mkdir -p docs/exploratory/local-smoke
 agent-browser batch --bail \
   "open http://127.0.0.1:3130" \
   "snapshot -i -s #formWidgetCanvas" \
-  "find role tab click --name AI" \
+  "find role button click --name AI 助手" \
   "snapshot -i -s .ai-agent-panel" \
   "screenshot docs/exploratory/local-smoke/ai-panel.png"
 ```

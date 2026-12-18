@@ -151,16 +151,26 @@ export async function registerToolAgentRoutes(app: FastifyInstance) {
           })
         }
 
+        const maxSteps = data.maxSteps || 15
+        // continue：步数已满时重新开一轮预算，避免立刻再次 exhausted
+        let stepsUsed = data.stepsUsed || 0
+        if (data.action === 'continue' && stepsUsed >= maxSteps) {
+          stepsUsed = 0
+        }
+
         const result = await runToolAgentLoop({
-          instruction,
+          instruction:
+            data.action === 'continue' && (data.stepsUsed || 0) >= maxSteps
+              ? `${instruction}\n（上一轮已达步数上限，请基于当前候选继续完成，不要重复无进展的工具调用。）`
+              : instruction,
           currentFormJson: data.currentFormJson,
           formJsonCandidate: data.formJsonCandidate,
           messages: data.messages,
           handlers: data.handlers,
           scenarios: data.scenarios,
           toolTraces: data.toolTraces,
-          stepsUsed: data.stepsUsed,
-          maxSteps: data.maxSteps,
+          stepsUsed,
+          maxSteps,
           verificationReport: data.verificationReport,
         })
         return result
