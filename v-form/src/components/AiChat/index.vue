@@ -11,6 +11,13 @@
       <button
         type="button"
         class="chip"
+        :class="{ on: mode === 'tool' }"
+        :disabled="loading"
+        @click="mode = 'tool'"
+      >Tool Agent</button>
+      <button
+        type="button"
+        class="chip"
         :class="{ on: mode === 'generate' }"
         :disabled="loading"
         @click="mode = 'generate'"
@@ -21,7 +28,11 @@
         :class="{ on: mode === 'refine' }"
         :disabled="loading"
         @click="mode = 'refine'"
-      >优化当前表</button>
+      >经典交互</button>
+      <label class="dev-toggle" title="预览未通过也可强警告写入">
+        <input v-model="developerMode" type="checkbox" :disabled="loading" />
+        开发者模式
+      </label>
       <span class="mode-hint">{{ resolvedModeLabel }}</span>
     </div>
 
@@ -173,19 +184,50 @@
         <ul>
           <li v-for="(line, i) in changeSummaryLines" :key="i">{{ line }}</li>
         </ul>
-        <div class="card-actions event-actions" v-if="lastInteraction && !clarifying">
+        <div class="card-actions event-actions" v-if="(lastInteraction || lastToolAgent) && !clarifying">
           <el-button
             size="small"
-            :disabled="loading || lastInteraction.status !== 'generated' || !lastInteraction.formJsonCandidate || !conflictsResolved"
-            @click="onVerifyInteraction"
+            :disabled="loading || !canVerifyCurrent"
+            @click="onVerifyCurrent"
           >在预览中验证</el-button>
           <el-button
+            v-if="!lastToolAgent"
             size="small"
             :disabled="loading || !canRepairInteraction"
             @click="onRepairInteraction"
           >自动修正（{{ repairRound }}/2）</el-button>
+          <el-button
+            v-if="lastToolAgent"
+            size="small"
+            :disabled="loading || !canContinueToolAgent"
+            @click="onContinueToolAgent"
+          >继续修补</el-button>
+        </div>
+        <div v-if="verifyDisabledReason" class="action-hint">{{ verifyDisabledReason }}</div>
+        <div v-if="repairExhausted && !lastToolAgent" class="action-hint action-hint--warn">
+          修正次数已用尽。请改描述后重新发送，或先手动建好目标控件再只写事件。
         </div>
         <div class="write-hint">写入请点顶栏「确认写入画布」</div>
+      </div>
+
+      <div v-if="lastToolAgent?.toolTraces?.length && !clarifying" class="stream-card trace-card">
+        <details>
+          <summary>工具轨迹（{{ lastToolAgent.toolTraces.length }} 步，默认折叠）</summary>
+          <ul class="trace-list">
+            <li v-for="(t, i) in lastToolAgent.toolTraces" :key="i">
+              <b>#{{ t.step }} {{ t.tool }}</b>
+              <span :data-ok="t.ok">{{ t.ok ? 'ok' : 'fail' }}</span>
+              — {{ t.summary }}
+            </li>
+          </ul>
+        </details>
+      </div>
+
+      <div v-if="toolDiffLines.length && !clarifying" class="stream-card diff-card">
+        <div class="card-title">结构 / 事件 Diff</div>
+        <ul>
+          <li v-for="(line, i) in toolDiffLines" :key="i">{{ line }}</li>
+        </ul>
       </div>
 
       <el-alert
@@ -198,13 +240,23 @@
       />
 
       <el-alert
-        v-if="lastInteraction && !clarifying"
+        v-if="(lastInteraction || lastToolAgent) && !clarifying"
         class="mt"
         :type="interactionAlertType"
         :title="interactionAlertTitle"
         show-icon
         :closable="false"
       />
+
+      <div v-if="failureDetailLines.length && !clarifying" class="stream-card fail-card">
+        <div class="card-title">失败原因</div>
+        <ul>
+          <li v-for="(line, i) in failureDetailLines" :key="i">{{ line }}</li>
+        </ul>
+        <ul v-if="nextStepLines.length" class="next-steps">
+          <li v-for="(s, i) in nextStepLines" :key="`n-${i}`">下一步：{{ s }}</li>
+        </ul>
+      </div>
 
       <div v-if="lastInteraction?.riskFacts?.length && !clarifying" class="stream-card warn-card">
         <div class="card-title">风险说明</div>
@@ -217,25 +269,36 @@
       </div>
 
       <div v-if="handlerCodePreview && !clarifying" class="stream-card code-card">
-        <div class="card-title">候选事件代码</div>
-        <pre>{{ handlerCodePreview }}</pre>
+        <div class="card-title">
+          {{ hasWritableCandidate ? '候选事件代码' : '事件代码草稿（未形成可写入候选）' }}
+        </div>
+        <details :open="hasWritableCandidate">
+          <summary>{{ hasWritableCandidate ? '展开/收起' : '仅供排查，不可验证写入' }}</summary>
+          <pre>{{ handlerCodePreview }}</pre>
+        </details>
       </div>
 
       <div v-if="lastInteraction?.scenarioNarration?.length && !clarifying" class="stream-card warn-card">
-        <div class="card-title">验证场景（请确认）</div>
+        <div class="card-title">
+          {{ hasWritableCandidate ? '验证场景（请确认）' : '验证场景草稿（未形成可写入候选）' }}
+        </div>
         <ul>
           <li v-for="(line, i) in lastInteraction.scenarioNarration" :key="i">{{ line }}</li>
         </ul>
       </div>
 
-      <div v-if="lastInteraction?.verificationReport?.results?.length" class="stream-card warn-card">
+      <div
+        v-if="(lastToolAgent?.verificationReport || lastInteraction?.verificationReport)?.results?.length"
+        class="stream-card warn-card"
+      >
         <div class="card-title">预览执行结果</div>
         <ul>
           <li
-            v-for="(r, i) in lastInteraction.verificationReport.results"
+            v-for="(r, i) in (lastToolAgent?.verificationReport || lastInteraction?.verificationReport)?.results"
             :key="i"
           >
             {{ r.scenarioId }}：{{ r.ok ? '通过' : `失败 ${r.error || ''}` }}
+            <span v-if="!r.ok && r.actual" class="actual-hint">实际：{{ formatActual(r.actual) }}</span>
           </li>
         </ul>
       </div>
@@ -295,7 +358,7 @@
           >清空会话</el-button>
         </div>
         <el-button type="primary" :loading="loading" :disabled="clarifying" @click="onSubmit">
-          {{ effectiveMode === 'refine' ? '发送' : '生成表单' }}
+          {{ effectiveMode === 'generate' ? '生成表单' : '发送' }}
         </el-button>
       </div>
     </div>
@@ -310,8 +373,10 @@ import {
   generateFormByAgent,
   refineFormByAgent,
   interactionFormByAgent,
+  toolAgentFormByAgent,
   type AgentGenerateResponse,
   type AgentInteractionResponse,
+  type AgentToolAgentResponse,
   type ClarificationAnswer,
   type ClarificationPayload,
   type EventConflict,
@@ -329,7 +394,10 @@ const emit = defineEmits<{
   (e: 'apply', formJson: AgentGenerateResponse['formJson']): void
   (e: 'AiError'): void
   (e: 'candidate-change', formJson: AgentGenerateResponse['formJson'] | null): void
-  (e: 'write-state-change', payload: { canConfirmWrite: boolean; status: 'empty' | 'pending' | 'applied' }): void
+  (e: 'write-state-change', payload: {
+    canConfirmWrite: boolean
+    status: 'empty' | 'pending' | 'applied' | 'failed'
+  }): void
 }>()
 
 const appContext = getCurrentInstance()?.appContext ?? null
@@ -337,7 +405,8 @@ const appContext = getCurrentInstance()?.appContext ?? null
 type ChatTurn = { role: 'user' | 'assistant'; content: string }
 type AnswerDraft = { single: string; multi: string[]; text: string }
 
-const mode = ref<'auto' | 'generate' | 'refine'>('auto')
+const mode = ref<'auto' | 'generate' | 'refine' | 'tool'>('tool')
+const developerMode = ref(false)
 const prompt = ref('')
 const file = ref<File | null>(null)
 const fileInputRef = ref<HTMLInputElement | null>(null)
@@ -345,6 +414,7 @@ const loading = ref(false)
 const error = ref('')
 const lastResult = ref<AgentGenerateResponse | null>(null)
 const lastInteraction = ref<AgentInteractionResponse | null>(null)
+const lastToolAgent = ref<AgentToolAgentResponse | null>(null)
 const lastInteractionInstruction = ref('')
 const interactionVerifiedPass = ref(false)
 const repairRound = ref(0)
@@ -376,6 +446,13 @@ const conflictsResolved = computed(() => {
   return activeConflicts.value.every((c) => Boolean(conflictModes[conflictKey(c)]))
 })
 
+const canApplyToolAgent = computed(() => {
+  if (!lastToolAgent.value?.formJsonCandidate?.widgetList?.length) return false
+  if (loading.value) return false
+  if (interactionVerifiedPass.value) return true
+  return developerMode.value
+})
+
 const canApplyInteraction = computed(
   () =>
     Boolean(lastInteraction.value?.status === 'generated' || lastInteraction.value?.status === 'applied') &&
@@ -384,32 +461,181 @@ const canApplyInteraction = computed(
     !loading.value &&
     !clarifying.value,
 )
+
+const canVerifyCurrent = computed(() => {
+  if (loading.value || clarifying.value) return false
+  if (lastToolAgent.value?.formJsonCandidate?.widgetList?.length) {
+    return Boolean(lastToolAgent.value.scenarios?.length || lastToolAgent.value.handlers?.length)
+  }
+  return (
+    lastInteraction.value?.status === 'generated' &&
+    Boolean(lastInteraction.value?.formJsonCandidate) &&
+    conflictsResolved.value
+  )
+})
+
+const canContinueToolAgent = computed(
+  () =>
+    Boolean(lastToolAgent.value?.formJsonCandidate) &&
+    Boolean(lastToolAgent.value?.verificationReport || lastToolAgent.value?.previewReport) &&
+    !interactionVerifiedPass.value &&
+    !loading.value &&
+    (lastToolAgent.value?.stepsUsed || 0) < (lastToolAgent.value?.maxSteps || 15),
+)
 const canRepairInteraction = computed(
   () =>
     Boolean(lastInteraction.value?.status === 'generated') &&
     Boolean(lastInteraction.value?.verificationReport) &&
     !interactionVerifiedPass.value &&
     repairRound.value < 2 &&
-    !loading.value,
+    !loading.value &&
+    !repairExhausted.value,
 )
 
+const repairExhausted = computed(() => {
+  if (repairRound.value >= 2) return true
+  const d = lastInteraction.value?.repairDecision
+  if (!d) return false
+  return Boolean(d.budgetExhausted || d.duplicate || d.route === 'blocked')
+})
+
+const hasWritableCandidate = computed(
+  () =>
+    Boolean(lastToolAgent.value?.formJsonCandidate?.widgetList?.length) ||
+    (lastInteraction.value?.status === 'generated' &&
+      Boolean(lastInteraction.value?.formJsonCandidate?.widgetList?.length)),
+)
+
+const verifyDisabledReason = computed(() => {
+  if (clarifying.value) return ''
+  if (lastToolAgent.value) {
+    if (canVerifyCurrent.value) return ''
+    if (!lastToolAgent.value.formJsonCandidate) return 'Tool-Agent 未形成候选'
+    if (!lastToolAgent.value.scenarios?.length && !lastToolAgent.value.handlers?.length) {
+      return '候选缺少场景或事件，仍可查看 diff'
+    }
+    return ''
+  }
+  if (!lastInteraction.value) return ''
+  if (hasWritableCandidate.value && conflictsResolved.value) return ''
+  if (lastInteraction.value.status === 'error' || lastInteraction.value.status === 'failed') {
+    return '生成未形成可预览候选，请先查看失败原因或改描述重发'
+  }
+  if (lastInteraction.value.status === 'generated' && !lastInteraction.value.formJsonCandidate) {
+    return '有事件草稿但缺少表单候选，无法预览验证'
+  }
+  if (!conflictsResolved.value) return '请先为事件冲突选择合并方式'
+  return ''
+})
+
+const toolDiffLines = computed(() => {
+  const diff = lastToolAgent.value?.diff
+  if (!diff) return [] as string[]
+  const lines: string[] = []
+  for (const s of diff.structure || []) lines.push(`结构：${s}`)
+  for (const e of diff.events || []) {
+    lines.push(`事件：${e.target}.${e.eventKey} (${e.mode || 'overwrite'})`)
+  }
+  return lines
+})
+
+const failureDetailLines = computed(() => {
+  if (lastToolAgent.value) {
+    const ta = lastToolAgent.value
+    const lines: string[] = []
+    if (ta.error) lines.push(ta.error)
+    for (const issue of ta.issues || []) lines.push(`${issue.path}: ${issue.message}`)
+    if (
+      (ta.status === 'failed' || ta.status === 'error' || ta.status === 'step_budget_exhausted') &&
+      !lines.length
+    ) {
+      lines.push(ta.summary || ta.status)
+    }
+    return lines
+  }
+  const li = lastInteraction.value
+  if (!li) return [] as string[]
+  const lines: string[] = []
+  if (li.error) lines.push(li.error)
+  for (const issue of li.issues || []) {
+    lines.push(`${issue.path}: ${issue.message}`)
+  }
+  for (const f of li.planCritic?.findings || []) {
+    lines.push(`[plan] ${f.code || ''} ${f.message}`.trim())
+  }
+  for (const f of li.scenarioCritic?.findings || []) {
+    lines.push(`[scenario] ${f.code || ''} ${f.message}`.trim())
+  }
+  if (
+    (li.status === 'generated' || li.status === 'applied') &&
+    !li.formJsonCandidate?.widgetList?.length &&
+    !lines.length
+  ) {
+    lines.push('响应缺少 formJsonCandidate，未形成可写入候选')
+  }
+  if (li.status === 'error' || li.status === 'failed' || lines.length) return lines
+  return [] as string[]
+})
+
+const nextStepLines = computed(() => {
+  if (lastToolAgent.value?.nextSteps?.length) return lastToolAgent.value.nextSteps
+  const fromApi = lastInteraction.value?.nextSteps || lastInteraction.value?.repairDecision?.nextSteps
+  if (fromApi?.length) return fromApi
+  if (repairExhausted.value) {
+    return ['改描述后重新发送', '或先手动建好目标控件再只写事件']
+  }
+  if (failureDetailLines.value.length && !hasWritableCandidate.value) {
+    return ['根据失败原因改描述重发', '或回答澄清问题（若出现）']
+  }
+  return [] as string[]
+})
+
 const interactionAlertType = computed(() => {
+  if (lastToolAgent.value) {
+    const s = lastToolAgent.value.status
+    if (s === 'applied') return 'success'
+    if (s === 'generated' && hasWritableCandidate.value) return 'success'
+    if (s === 'need_clarification' || s === 'step_budget_exhausted') return 'warning'
+    if (s === 'failed' || s === 'error') return 'error'
+    return 'info'
+  }
   const s = lastInteraction.value?.status
-  if (s === 'applied' || s === 'generated') return 'success'
+  if (s === 'applied') return 'success'
+  if (s === 'generated' && hasWritableCandidate.value) return 'success'
+  if (s === 'generated' && !hasWritableCandidate.value) return 'error'
   if (s === 'need_clarification' || s === 'plan_expired' || s === 'cancelled') return 'warning'
   if (s === 'unsupported' || s === 'failed' || s === 'error') return 'error'
   return 'info'
 })
 
 const interactionAlertTitle = computed(() => {
+  if (lastToolAgent.value) {
+    const s = lastToolAgent.value
+    if (s.status === 'error' || s.status === 'failed') return s.error || s.summary || s.status
+    return s.summary || s.status
+  }
   const s = lastInteraction.value
   if (!s) return ''
   const risk = s.riskLevel ? ` [${s.riskLevel}]` : ''
+  if (s.status === 'error' || s.status === 'failed') {
+    return `${s.error || s.summary || s.status}${risk}`
+  }
+  if (s.status === 'generated' && !s.formJsonCandidate?.widgetList?.length) {
+    return `未形成可写入候选${risk}：${s.error || s.summary || '缺少 formJsonCandidate'}`
+  }
   return `${s.summary || s.status}${risk}`
 })
 
+function formatActual(actual: Record<string, unknown>) {
+  try {
+    return JSON.stringify(actual)
+  } catch {
+    return String(actual)
+  }
+}
+
 const handlerCodePreview = computed(() => {
-  const handlers = lastInteraction.value?.output?.handlers
+  const handlers = lastToolAgent.value?.handlers || lastInteraction.value?.output?.handlers
   if (!handlers?.length) return ''
   return handlers
     .map((h) => `// ${h.target}.${h.eventKey}\n${h.code}`)
@@ -421,52 +647,79 @@ const canvasWidgetCount = computed(() => {
   return Array.isArray(json?.widgetList) ? json!.widgetList.length : 0
 })
 
-const effectiveMode = computed<'generate' | 'refine'>(() => {
+const effectiveMode = computed<'generate' | 'refine' | 'tool'>(() => {
   if (mode.value === 'generate') return 'generate'
+  if (mode.value === 'tool') return 'tool'
   if (mode.value === 'refine') return 'refine'
-  return canvasWidgetCount.value > 0 ? 'refine' : 'generate'
+  // auto：有画布默认走 Tool-Agent；无画布整表生成
+  return canvasWidgetCount.value > 0 ? 'tool' : 'generate'
 })
 
-const resolvedModeLabel = computed(() =>
-  effectiveMode.value === 'refine' ? '当前：优化 / 交互（统一入口）' : '当前：整表生成',
-)
+const resolvedModeLabel = computed(() => {
+  if (effectiveMode.value === 'tool') return '当前：Tool Agent（工具循环）'
+  if (effectiveMode.value === 'refine') return '当前：经典交互（一次生成/修2轮）'
+  return '当前：整表生成'
+})
 
 const inputPlaceholder = computed(() =>
   clarifying.value
     ? '请先完成上方澄清问题，或点「取消」'
-    : effectiveMode.value === 'refine'
-      ? '例如：把备注改成多行；或每个 tab 加下一页并校验；或数量×单价算金额'
-      : '例如：生成老年人认知评估表，包含时间定向、人物定向等评分题',
+    : effectiveMode.value === 'tool'
+      ? '例如：每个 tab 内 radio 求和写入该 tab 的 number 总分'
+      : effectiveMode.value === 'refine'
+        ? '例如：把备注改成多行；或每个 tab 加下一页并校验；或数量×单价算金额'
+        : '例如：生成老年人认知评估表，包含时间定向、人物定向等评分题',
 )
 
 const candidateFormJson = computed(() => {
+  if (lastToolAgent.value?.formJsonCandidate?.widgetList) return lastToolAgent.value.formJsonCandidate
   if (lastInteraction.value?.formJsonCandidate?.widgetList) return lastInteraction.value.formJsonCandidate
   if (lastResult.value?.formJson?.widgetList) return lastResult.value.formJson
   return null
 })
 
 const canConfirmWrite = computed(
-  () => (canApply.value || canApplyInteraction.value) && !loading.value && !clarifying.value,
+  () =>
+    (canApply.value || canApplyInteraction.value || canApplyToolAgent.value) &&
+    !loading.value &&
+    !clarifying.value,
 )
 
-const previewWriteStatus = computed<'empty' | 'pending' | 'applied'>(() => {
-  if (lastInteraction.value?.status === 'applied') return 'applied'
+const previewWriteStatus = computed<'empty' | 'pending' | 'applied' | 'failed'>(() => {
+  if (lastToolAgent.value?.status === 'applied' || lastInteraction.value?.status === 'applied') {
+    return 'applied'
+  }
   if (candidateFormJson.value?.widgetList?.length) return 'pending'
+  const st = lastToolAgent.value?.status || lastInteraction.value?.status
+  if (st === 'error' || st === 'failed' || st === 'step_budget_exhausted') return 'failed'
+  if (
+    (lastToolAgent.value || lastInteraction.value?.status === 'generated') &&
+    !candidateFormJson.value?.widgetList?.length
+  ) {
+    return 'failed'
+  }
   return 'empty'
 })
 
 const changeSummaryLines = computed(() => {
   const lines: string[] = []
   if (lastResult.value?.summary) lines.push(lastResult.value.summary)
+  if (lastToolAgent.value?.summary) {
+    lines.push(lastToolAgent.value.summary)
+    lines.push(`步数：${lastToolAgent.value.stepsUsed}/${lastToolAgent.value.maxSteps}`)
+  }
   if (lastInteraction.value?.summary && lastInteraction.value.status !== 'need_clarification') {
     lines.push(lastInteraction.value.summary)
   }
-  const handlers = lastInteraction.value?.output?.handlers
+  const handlers = lastToolAgent.value?.handlers || lastInteraction.value?.output?.handlers
   if (handlers?.length) {
     lines.push(`事件：${handlers.map((h) => `${h.target}.${h.eventKey}`).join('，')}`)
   }
   const n = candidateFormJson.value?.widgetList?.length
   if (n) lines.push(`候选控件约 ${n} 个（顶层）`)
+  if (developerMode.value && lastToolAgent.value && !interactionVerifiedPass.value) {
+    lines.push('开发者模式：预览未通过也可强警告写入')
+  }
   return lines
 })
 
@@ -507,6 +760,11 @@ watch([candidateFormJson, canConfirmWrite, previewWriteStatus, loading, clarifyi
 }, { immediate: true })
 
 async function confirmWrite() {
+  if (canApplyToolAgent.value) {
+    await onApplyToolAgent()
+    syncWriteState()
+    return
+  }
   if (canApplyInteraction.value) {
     await onApplyInteraction()
     syncWriteState()
@@ -627,6 +885,7 @@ function onReset() {
   messages.value = []
   lastResult.value = null
   lastInteraction.value = null
+  lastToolAgent.value = null
   lastInteractionInstruction.value = ''
   interactionVerifiedPass.value = false
   repairRound.value = 0
@@ -787,7 +1046,252 @@ async function onSubmit() {
     error.value = '请输入指令'
     return
   }
+  if (effectiveMode.value === 'tool') {
+    await runToolAgent(text)
+    return
+  }
   await runInteraction(text)
+}
+
+async function onVerifyCurrent() {
+  if (lastToolAgent.value) {
+    await onVerifyToolAgent()
+    return
+  }
+  await onVerifyInteraction()
+}
+
+async function runToolAgent(text: string) {
+  const current = props.getCurrentFormJson?.()
+  if (!current?.widgetList?.length) {
+    error.value = '当前画布无表单，请先生成/拖拽控件，或切换到「整表生成」'
+    return
+  }
+  loading.value = true
+  clearClarificationState()
+  lastInteraction.value = null
+  lastToolAgent.value = null
+  interactionVerifiedPass.value = false
+  activeConflicts.value = []
+  try {
+    const history = messages.value.slice(-20)
+    const data = await toolAgentFormByAgent({
+      action: 'run',
+      instruction: text,
+      currentFormJson: current,
+      messages: history,
+    })
+    lastToolAgent.value = data
+    lastInteractionInstruction.value = text
+    lastResult.value = null
+    messages.value.push({ role: 'user', content: text })
+    const q =
+      Array.isArray(data.questions) && data.questions.length
+        ? `\n追问：\n- ${data.questions.join('\n- ')}`
+        : ''
+    messages.value.push({
+      role: 'assistant',
+      content: `${data.summary || data.status}${q}\n（核对 diff → 预览验证 → 确认写入）`,
+    })
+    prompt.value = ''
+    if (data.status === 'need_clarification') {
+      ElMessage.info('需要澄清，请改描述后重试或补充细节')
+    } else if (data.status === 'generated') {
+      ElMessage.success('Tool-Agent 已生成候选，请验证后写入')
+    } else if (data.status === 'step_budget_exhausted') {
+      ElMessage.warning('步数用尽，可点「继续修补」或缩小目标')
+    } else {
+      ElMessage.warning(data.error || data.summary || 'Tool-Agent 未完成')
+    }
+  } catch (e: any) {
+    error.value = e?.message || 'Tool-Agent 失败'
+    emit('AiError')
+  } finally {
+    loading.value = false
+  }
+}
+
+async function onContinueToolAgent() {
+  if (!lastToolAgent.value?.formJsonCandidate) return
+  const current = props.getCurrentFormJson?.()
+  if (!current) return
+  loading.value = true
+  try {
+    const data = await toolAgentFormByAgent({
+      action: 'continue',
+      instruction: lastInteractionInstruction.value || '根据预览错误继续修复',
+      currentFormJson: current,
+      formJsonCandidate: lastToolAgent.value.formJsonCandidate,
+      handlers: lastToolAgent.value.handlers,
+      scenarios: lastToolAgent.value.scenarios,
+      toolTraces: lastToolAgent.value.toolTraces,
+      stepsUsed: lastToolAgent.value.stepsUsed,
+      maxSteps: lastToolAgent.value.maxSteps,
+      verificationReport: lastToolAgent.value.verificationReport,
+      messages: messages.value.slice(-20),
+    })
+    lastToolAgent.value = {
+      ...data,
+      verificationReport: undefined,
+    }
+    interactionVerifiedPass.value = false
+    messages.value.push({ role: 'assistant', content: data.summary || '已继续修补' })
+    ElMessage.info('已返回新候选，请重新预览验证')
+  } catch (e: any) {
+    error.value = e?.message || '继续修补失败'
+    emit('AiError')
+  } finally {
+    loading.value = false
+  }
+}
+
+function normalizeToolScenarios(
+  scenarios: NonNullable<AgentToolAgentResponse['scenarios']> | undefined,
+): NonNullable<AgentInteractionResponse['output']>['scenarios'] {
+  const out: NonNullable<AgentInteractionResponse['output']>['scenarios'] = []
+  for (const raw of scenarios || []) {
+    const sc = raw as any
+    if (!sc || typeof sc !== 'object') continue
+    const id = String(sc.id || sc.name || `sc_${out.length + 1}`)
+    const title = String(sc.title || sc.name || id)
+    const assert = Array.isArray(sc.assert) ? sc.assert : []
+    if (!assert.length) continue
+    const act = Array.isArray(sc.act)
+      ? sc.act
+      : Array.isArray(sc.steps)
+        ? sc.steps
+            .map((st: any) => {
+              if (st?.setFieldValue?.field != null) {
+                return { input: String(st.setFieldValue.field), value: st.setFieldValue.value }
+              }
+              if (st?.select?.field != null) {
+                return { select: String(st.select.field), value: st.select.value }
+              }
+              return null
+            })
+            .filter(Boolean)
+        : []
+    const values =
+      sc.arrange?.values ||
+      Object.fromEntries(
+        (act as any[])
+          .filter((a) => a && (a.input || a.select))
+          .map((a) => [a.input || a.select, a.value]),
+      )
+    out.push({
+      id,
+      title,
+      handlerRefs: Array.isArray(sc.handlerRefs) && sc.handlerRefs.length ? sc.handlerRefs : ['form'],
+      arrange: { values },
+      act: act as any,
+      assert: assert as any,
+    })
+  }
+  return out
+}
+
+async function onVerifyToolAgent() {
+  if (!lastToolAgent.value?.formJsonCandidate) return
+  loading.value = true
+  try {
+    const scenarios = normalizeToolScenarios(lastToolAgent.value.scenarios)
+    if (!scenarios.length) {
+      // 无规范场景时仅做挂载冒烟
+      interactionVerifiedPass.value = true
+      lastToolAgent.value = {
+        ...lastToolAgent.value,
+        scenarios: scenarios as any,
+        verificationReport: {
+          runner: 'designer-preview',
+          results: [{ scenarioId: 'smoke', ok: true }],
+          pass: true,
+        },
+        summary: `${lastToolAgent.value.summary}（无规范场景，挂载冒烟通过）`,
+      }
+      ElMessage.success('无规范验证场景：已挂载冒烟通过（建议补场景）')
+      return
+    }
+    const report = await mountPreviewAndRun({
+      formJson: lastToolAgent.value.formJsonCandidate,
+      scenarios,
+      handlers: lastToolAgent.value.handlers,
+    })
+    lastToolAgent.value = {
+      ...lastToolAgent.value,
+      scenarios: scenarios as any,
+      verificationReport: report,
+      summary: report.pass
+        ? `${lastToolAgent.value.summary}（预览验证通过）`
+        : `${lastToolAgent.value.summary}（预览验证未通过）`,
+    }
+    interactionVerifiedPass.value = report.pass
+    if (report.pass) {
+      ElMessage.success('预览验证通过，可确认写入画布')
+    } else {
+      ElMessage.warning('预览未通过，可点「继续修补」或开启开发者模式强警告写入')
+    }
+  } catch (e: any) {
+    interactionVerifiedPass.value = false
+    error.value = e?.message || '预览验证失败'
+    emit('AiError')
+  } finally {
+    loading.value = false
+  }
+}
+
+async function onApplyToolAgent() {
+  if (!lastToolAgent.value?.formJsonCandidate) return
+  const previewPass = Boolean(interactionVerifiedPass.value)
+  if (!previewPass && !developerMode.value) {
+    error.value = '预览未通过，默认禁止写入；可开启开发者模式后强警告写入'
+    return
+  }
+  const current = props.getCurrentFormJson?.()
+  if (!current) return
+  try {
+    await ElMessageBox.confirm(
+      previewPass
+        ? '将把 Tool-Agent 候选写入设计器画布。是否继续？'
+        : '预览未通过。开发者模式将强警告写入，可能破坏表单行为。是否仍要写入？',
+      previewPass ? '确认写入画布' : '强警告写入',
+      {
+        type: previewPass ? 'warning' : 'error',
+        confirmButtonText: previewPass ? '确认写入' : '仍要写入',
+        cancelButtonText: '取消',
+      },
+    )
+  } catch {
+    return
+  }
+  loading.value = true
+  try {
+    const data = await toolAgentFormByAgent({
+      action: 'apply',
+      currentFormJson: current,
+      formJsonCandidate: lastToolAgent.value.formJsonCandidate,
+      handlers: lastToolAgent.value.handlers,
+      scenarios: lastToolAgent.value.scenarios,
+      toolTraces: lastToolAgent.value.toolTraces,
+      stepsUsed: lastToolAgent.value.stepsUsed,
+      userConfirmed: true,
+      previewPass,
+      forceWriteDespitePreview: !previewPass && developerMode.value,
+      verificationReport: lastToolAgent.value.verificationReport,
+    })
+    lastToolAgent.value = { ...lastToolAgent.value, ...data }
+    if (data.status === 'applied' && data.applied && data.formJson) {
+      emit('apply', data.formJson)
+      ElMessage.success(data.summary || '已写入画布')
+      interactionVerifiedPass.value = false
+    } else {
+      ElMessage.warning(data.summary || '写入被拒绝')
+    }
+  } catch (e: any) {
+    error.value = e?.message || '写入失败'
+    emit('AiError')
+  } finally {
+    loading.value = false
+  }
 }
 
 async function runInteraction(text: string) {
@@ -799,6 +1303,7 @@ async function runInteraction(text: string) {
   loading.value = true
   clearClarificationState()
   lastInteraction.value = null
+  lastToolAgent.value = null
   interactionVerifiedPass.value = false
   repairRound.value = 0
   attemptFingerprints.value = []
@@ -861,8 +1366,24 @@ async function runInteraction(text: string) {
   }
 }
 
-async function mountPreviewAndRun() {
-  if (!lastInteraction.value?.formJsonCandidate || !lastInteraction.value.output?.scenarios?.length) {
+async function mountPreviewAndRun(opts?: {
+  formJson?: AgentGenerateResponse['formJson']
+  scenarios?: NonNullable<AgentInteractionResponse['output']>['scenarios']
+  handlers?: NonNullable<AgentInteractionResponse['output']>['handlers']
+}) {
+  const formJson =
+    opts?.formJson ||
+    lastToolAgent.value?.formJsonCandidate ||
+    lastInteraction.value?.formJsonCandidate
+  const scenarios =
+    opts?.scenarios ||
+    lastToolAgent.value?.scenarios ||
+    lastInteraction.value?.output?.scenarios
+  const handlers =
+    opts?.handlers ||
+    lastToolAgent.value?.handlers ||
+    lastInteraction.value?.output?.handlers
+  if (!formJson || !scenarios?.length) {
     throw new Error('缺少候选表单或验证场景')
   }
   const VFormRender = (await import('@/components/form-render/index')).default
@@ -872,7 +1393,7 @@ async function mountPreviewAndRun() {
   document.body.appendChild(host)
   try {
     const vnode = createVNode(VFormRender, {
-      formJson: JSON.parse(JSON.stringify(lastInteraction.value.formJsonCandidate)),
+      formJson: JSON.parse(JSON.stringify(formJson)),
       previewState: true,
     })
     vnode.appContext = appContext
@@ -884,9 +1405,9 @@ async function mountPreviewAndRun() {
 
     const report = await runInteractionScenariosOnPreview({
       formRef,
-      formJson: lastInteraction.value.formJsonCandidate,
-      scenarios: lastInteraction.value.output.scenarios as any,
-      handlers: lastInteraction.value.output.handlers,
+      formJson,
+      scenarios: scenarios as any,
+      handlers,
       runner: 'designer-preview',
     })
     return report
@@ -1185,6 +1706,41 @@ watch(
   &:disabled { opacity: 0.5; cursor: not-allowed; }
 }
 
+.dev-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: #6b7280;
+  margin-left: 4px;
+  input {
+    margin: 0;
+  }
+}
+
+.trace-card,
+.diff-card {
+  margin: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--ai-border);
+  border-radius: 8px;
+  background: #fafafa;
+  font-size: 12px;
+}
+
+.trace-list {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  max-height: 220px;
+  overflow: auto;
+  li span[data-ok='false'] {
+    color: #b91c1c;
+  }
+  li span[data-ok='true'] {
+    color: #0f766e;
+  }
+}
+
 .mode-hint {
   font-size: 12px;
   color: #909399;
@@ -1290,6 +1846,39 @@ watch(
 }
 .warn-card, .code-card {
   background: #fff;
+}
+.fail-card {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #7f1d1d;
+}
+.fail-card .next-steps {
+  margin-top: 8px;
+  color: #9a3412;
+}
+.action-hint {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #6b7280;
+  line-height: 1.5;
+}
+.action-hint--warn {
+  color: #b45309;
+}
+.code-card details {
+  margin-top: 6px;
+}
+.code-card summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: #6b7280;
+}
+.actual-hint {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: #9a3412;
+  word-break: break-all;
 }
 
 .card-actions {

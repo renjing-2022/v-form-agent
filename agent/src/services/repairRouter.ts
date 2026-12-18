@@ -113,6 +113,13 @@ export function routeRepairAttempt(params: RouteRepairParams): {
     }
   }
 
+  const nextSteps = buildRepairNextSteps({
+    route,
+    budgetExhausted,
+    duplicate,
+    className: classification.class,
+  })
+
   const decision: RepairDecision = {
     class: classification.class,
     route,
@@ -123,6 +130,7 @@ export function routeRepairAttempt(params: RouteRepairParams): {
     attemptFingerprint: attemptFp,
     duplicate,
     budgetExhausted,
+    nextSteps,
     ledger: {
       codeAttempts: ledger.codeAttempts,
       replanAttempts: ledger.replanAttempts,
@@ -132,6 +140,34 @@ export function routeRepairAttempt(params: RouteRepairParams): {
   }
 
   return { decision, ledger, allowProceed }
+}
+
+function buildRepairNextSteps(params: {
+  route: RepairDecision['route']
+  budgetExhausted: boolean
+  duplicate: boolean
+  className: RepairDecision['class']
+}): string[] {
+  if (params.budgetExhausted || params.duplicate || params.route === 'blocked') {
+    return [
+      '修正已无法继续推进',
+      '请改描述后重新发送（可写死控件 name、parent tab、textContent 文案）',
+      '或先在画布上手动建好 static-text，再只让 AI 写事件',
+    ]
+  }
+  if (params.route === 'replan') {
+    return ['结构/目标不完整，请改描述重新规划', '补全要创建的控件 name 与所属 tab-pane']
+  }
+  if (params.route === 'clarify') {
+    return ['请回答澄清问题后再继续', '或改写指令消除歧义后重发']
+  }
+  if (params.route === 'reject') {
+    return ['需求被策略拒绝，请去掉网络/不可逆动作后重试']
+  }
+  if (params.className === 'infrastructure') {
+    return ['预览基础设施异常，请刷新后重试「在预览中验证」']
+  }
+  return ['可点「自动修正」或改描述重试']
 }
 
 /** 代码修正成功后提交账本 */

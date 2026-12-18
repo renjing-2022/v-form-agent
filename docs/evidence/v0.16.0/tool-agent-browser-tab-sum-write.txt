@@ -1,0 +1,5 @@
+﻿case: tool-agent-browser-tab-sum-write
+commit: ef1c6361f5db
+observed: browser seeded tab fixture; Tool Agent generated candidate with 11-step traces+diff; designer preview errored on nonstandard LLM scenarios; developerMode force-write confirmed; page-context re-run+apply wrote onFormDataChange with setFieldValue (codeLen=294); API apply also ok
+environment: local vite:3030 agent:3040 deepseekConfigured=true
+at: 2026-12-18T02:15:35.4386145Z

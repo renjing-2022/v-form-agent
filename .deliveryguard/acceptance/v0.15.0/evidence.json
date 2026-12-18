@@ -1,0 +1,99 @@
+{
+  "$schema": "https://raw.githubusercontent.com/wzf1997/delivery-harness/main/schemas/evidence.schema.json",
+  "schemaVersion": 1,
+  "version": "v0.15.0",
+  "documents": [
+    {
+      "documentId": "ai-form-interaction-nl-reliability-prd",
+      "requirementIds": [
+        "fr-1-fail-visible",
+        "fr-2-clarify-not-silent",
+        "fr-3-static-text-assert",
+        "fr-4-repair-route-nextsteps",
+        "fr-5-strict-write-gate"
+      ]
+    },
+    {
+      "documentId": "ai-form-interaction-nl-reliability-design",
+      "requirementIds": [
+        "td-1-status-failed",
+        "td-2-clarify-from-critic",
+        "td-3-failure-classify"
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "fr-1-fail-visible",
+      "description": "失败态钉死原因；顶栏区分生成失败/无候选/待写入",
+      "caseIds": ["p0-fail-ux-markers"]
+    },
+    {
+      "id": "fr-2-clarify-not-silent",
+      "description": "结构 Critic/合并失败走澄清，不下发可写候选",
+      "caseIds": ["static-text-value-assert-blocked"]
+    },
+    {
+      "id": "fr-3-static-text-assert",
+      "description": "static-text 禁止仅 value 断言；text 断言可通过",
+      "caseIds": ["static-text-value-assert-blocked", "static-text-text-assert-ok"]
+    },
+    {
+      "id": "fr-4-repair-route-nextsteps",
+      "description": "字段/textContent 类失败走 structure/replan；返回 nextSteps",
+      "caseIds": ["failure-classify-textcontent-structure", "repair-nextsteps-on-structure"]
+    },
+    {
+      "id": "fr-5-strict-write-gate",
+      "description": "保持预览未通过不得写入（本版未放宽）",
+      "caseIds": ["p0-fail-ux-markers"]
+    },
+    {
+      "id": "td-1-status-failed",
+      "description": "AiWorkspace/AiChat 支持 failed 状态文案",
+      "caseIds": ["p0-fail-ux-markers"]
+    },
+    {
+      "id": "td-2-clarify-from-critic",
+      "description": "value-only static-text 断言触发 structure critic",
+      "caseIds": ["static-text-value-assert-blocked"]
+    },
+    {
+      "id": "td-3-failure-classify",
+      "description": "textContent/getWidgetRef 失败分类为 structure→replan",
+      "caseIds": ["failure-classify-textcontent-structure"]
+    }
+  ],
+  "cases": [
+    {
+      "id": "static-text-value-assert-blocked",
+      "title": "static-text 仅 value 断言被 validate+planCritic 拦截",
+      "status": "pass",
+      "evidence": ["docs/evidence/v0.15.0/static-text-value-assert-blocked.txt"]
+    },
+    {
+      "id": "static-text-text-assert-ok",
+      "title": "static-text field+text 断言可通过校验",
+      "status": "pass",
+      "evidence": ["docs/evidence/v0.15.0/static-text-text-assert-ok.txt"]
+    },
+    {
+      "id": "failure-classify-textcontent-structure",
+      "title": "textContent/getWidgetRef 预览失败分类为 structure/replan",
+      "status": "pass",
+      "evidence": ["docs/evidence/v0.15.0/failure-classify-textcontent-structure.txt"]
+    },
+    {
+      "id": "repair-nextsteps-on-structure",
+      "title": "结构类失败 repair 决策含 nextSteps 且不盲目 repair_code",
+      "status": "pass",
+      "evidence": ["docs/evidence/v0.15.0/repair-nextsteps-on-structure.txt"]
+    },
+    {
+      "id": "p0-fail-ux-markers",
+      "title": "AiChat/AiWorkspace 含失败可见与修正耗尽引导文案",
+      "status": "pass",
+      "evidence": ["docs/evidence/v0.15.0/p0-fail-ux-markers.txt"]
+    }
+  ]
+}

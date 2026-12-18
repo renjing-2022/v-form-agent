@@ -1,0 +1,4 @@
+case: repair-nextsteps-on-structure
+commit: ef1c6361f5db
+observed: route=replan allowProceed=false nextSteps=结构/目标不完整，请改描述重新规划;补全要创建的控件 name 与所属 tab-pane
+at: 2026-12-17T07:00:44.203Z

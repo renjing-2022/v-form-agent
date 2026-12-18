@@ -62,36 +62,121 @@ const ACT_TO_PREVIEW: Record<string, PreviewAct | 'global'> = {
   addSubFormRow: 'global',
 }
 
+export type WidgetIdBinding = {
+  id: string
+  name: string
+  type: string
+  /** 若节点在 tab 容器下，记父 tab 控件 name（非 pane） */
+  parentTabName?: string
+}
+
 export function collectFormNames(formJson: { widgetList?: unknown[] }): {
   names: Set<string>
   ids: Set<string>
   typesByName: Map<string, string>
+  idBindings: Map<string, WidgetIdBinding>
 } {
   const names = new Set<string>()
   const ids = new Set<string>()
   const typesByName = new Map<string, string>()
+  const idBindings = new Map<string, WidgetIdBinding>()
 
-  function walk(list: WidgetNode[] | undefined) {
+  function walk(list: WidgetNode[] | undefined, parentTabName?: string) {
     if (!list) return
     for (const w of list) {
       if (!w || typeof w !== 'object') continue
-      if (typeof w.id === 'string') ids.add(w.id)
       const name = typeof w.options?.name === 'string' ? w.options.name : undefined
+      const type = typeof w.type === 'string' ? w.type : ''
+      const nextTab = type === 'tab' && name ? name : parentTabName
+      if (typeof w.id === 'string') {
+        ids.add(w.id)
+        if (name && type) {
+          idBindings.set(w.id, {
+            id: w.id,
+            name,
+            type,
+            parentTabName: type === 'tab' ? name : parentTabName,
+          })
+        }
+      }
       if (name) {
         names.add(name)
-        if (typeof w.type === 'string') typesByName.set(name, w.type)
+        if (type) typesByName.set(name, type)
       }
-      walk(w.widgetList)
-      walk(w.tabs)
-      walk(w.cols)
+      walk(w.widgetList, nextTab)
+      walk(w.tabs, nextTab)
+      walk(w.cols, nextTab)
       if (Array.isArray(w.rows)) {
-        for (const row of w.rows) walk(row.cells)
+        for (const row of w.rows) walk(row.cells, nextTab)
       }
     }
   }
 
   walk(formJson.widgetList as WidgetNode[] | undefined)
-  return { names, ids, typesByName }
+  return { names, ids, typesByName, idBindings }
+}
+
+/** 模型常把控件 id 当成 name；在校验前把 id 改写为 name（tab-pane 上的 tab 事件改写到父 tab） */
+export function rewriteOutputTargetsByWidgetId(
+  output: InteractionOutput,
+  formJson: { widgetList?: unknown[] },
+): InteractionOutput {
+  const { names, idBindings } = collectFormNames(formJson)
+
+  const resolveRef = (raw: string, opts?: { tabEvent?: boolean }): string => {
+    if (!raw || names.has(raw)) return raw
+    const hit = idBindings.get(raw)
+    if (!hit) return raw
+    // tab 容器事件写在 pane id 上时，改写到父 tab name
+    if (opts?.tabEvent && hit.type === 'tab-pane' && hit.parentTabName) {
+      return hit.parentTabName
+    }
+    return hit.name
+  }
+
+  const handlers = (output.handlers || []).map((h) => {
+    const tabEvent = h.eventKey === 'onTabClick' || h.eventKey === 'onTabChange'
+    const target = resolveRef(h.target, { tabEvent })
+    return target === h.target ? h : { ...h, target }
+  })
+
+  const scenarios = (output.scenarios || []).map((sc) => {
+    const arrange = sc.arrange
+      ? {
+          ...sc.arrange,
+          activeTab:
+            typeof sc.arrange.activeTab === 'string'
+              ? resolveRef(String(sc.arrange.activeTab))
+              : sc.arrange.activeTab,
+          values: sc.arrange.values
+            ? Object.fromEntries(
+                Object.entries(sc.arrange.values).map(([k, v]) => [resolveRef(k), v]),
+              )
+            : sc.arrange.values,
+        }
+      : sc.arrange
+    const act = (sc.act || []).map((step) => {
+      const rec = { ...(step as Record<string, unknown>) }
+      if (typeof rec.switchTab === 'string') rec.switchTab = resolveRef(String(rec.switchTab))
+      if (typeof rec.click === 'string') rec.click = resolveRef(String(rec.click))
+      if (typeof rec.input === 'string') rec.input = resolveRef(String(rec.input))
+      if (typeof rec.select === 'string') rec.select = resolveRef(String(rec.select))
+      return rec
+    })
+    const assert = (sc.assert || []).map((a) => {
+      if (!a || typeof a !== 'object') return a
+      const rec = { ...(a as Record<string, unknown>) }
+      if (typeof rec.field === 'string') rec.field = resolveRef(String(rec.field))
+      return rec
+    })
+    const handlerRefs = (sc.handlerRefs || []).map((ref) => {
+      // 保持 handler id；仅当 ref 本身是 widget id 时改写
+      return idBindings.has(ref) ? resolveRef(ref) : ref
+    })
+    return { ...sc, arrange, act, assert, handlerRefs }
+  })
+
+  return { ...output, handlers, scenarios }
 }
 
 function collectTabPaneNames(formJson?: { widgetList?: unknown[] }): string[] {
@@ -324,9 +409,19 @@ export function validateInteractionOutput(
     })
 
     sc.assert.forEach((a, ai) => {
-      if (!('field' in a && 'text' in a)) return
-      const type = resolveTargetType(String(a.field), typesByName, planned.typesByTarget)
+      const field = 'field' in a && a.field != null ? String(a.field) : ''
+      if (!field) return
+      const type = resolveTargetType(field, typesByName, planned.typesByTarget)
       if (!type) return
+
+      if ((type === 'static-text' || type === 'html-text') && 'value' in a && !('text' in a)) {
+        issues.push({
+          path: `scenarios[${si}].assert[${ai}]`,
+          message: `${type} "${field}" 禁止仅用 {field,value} 断言；请用 {field,text} 断言完整 textContent/htmlContent`,
+        })
+      }
+
+      if (!('text' in a)) return
       const entry = getWidgetCatalog().widgets.find((w) => w.type === type)
       const asserts = entry?.create?.previewCapabilities?.asserts || []
       if (asserts.length && !asserts.includes('text')) {

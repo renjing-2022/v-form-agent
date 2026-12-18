@@ -1,0 +1,217 @@
+{
+  "status": "generated",
+  "summary": "已在表单级 onFormDataChange 事件中实现：每次表单数据变化时，分别对 A 区（a_q1+a_q2）与 B 区（b_q1+b_q2）的单选题分值求和，并用 setFieldValue 写入对应标签页的「总分」数字框 a_total / b_total（传 disableChangeEvent=true 避免连环触发，值未变化时不重复写入）。未使用 static-text，未改动控件结构。静态冒烟通过。",
+  "stepsUsed": 11,
+  "handlers": [
+    {
+      "id": "h_1",
+      "target": "form",
+      "eventKey": "onFormDataChange",
+      "code": "const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };\nconst sumA = num(this.getFieldValue('a_q1')) + num(this.getFieldValue('a_q2'));\nconst sumB = num(this.getFieldValue('b_q1')) + num(this.getFieldValue('b_q2'));\nif (this.getFieldValue('a_total') !== sumA) {\n  this.setFieldValue('a_total', sumA, true);\n}\nif (this.getFieldValue('b_total') !== sumB) {\n  this.setFieldValue('b_total', sumB, true);\n}",
+      "explain": "表单数据变化时，按标签页分别汇总单选题分值并写入对应总分数字框（disableChangeEvent 避免连环触发）"
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "A区求和",
+      "steps": [
+        {
+          "setFieldValue": {
+            "field": "a_q1",
+            "value": 2
+          }
+        },
+        {
+          "setFieldValue": {
+            "field": "a_q2",
+            "value": 1
+          }
+        }
+      ],
+      "assert": [
+        {
+          "field": "a_total",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "name": "B区求和",
+      "steps": [
+        {
+          "setFieldValue": {
+            "field": "b_q1",
+            "value": 1
+          }
+        },
+        {
+          "setFieldValue": {
+            "field": "b_q2",
+            "value": 2
+          }
+        }
+      ],
+      "assert": [
+        {
+          "field": "b_total",
+          "value": 3
+        }
+      ]
+    }
+  ],
+  "formJsonCandidate": {
+    "widgetList": [
+      {
+        "type": "tab",
+        "id": "tab1",
+        "options": {
+          "name": "mainTabs",
+          "label": "评估"
+        },
+        "tabs": [
+          {
+            "type": "tab-pane",
+            "id": "pane1",
+            "options": {
+              "name": "tabA",
+              "label": "A区"
+            },
+            "widgetList": [
+              {
+                "type": "radio",
+                "id": "aq1",
+                "options": {
+                  "name": "a_q1",
+                  "label": "a_q1",
+                  "optionItems": [
+                    {
+                      "label": "0",
+                      "value": 0
+                    },
+                    {
+                      "label": "1",
+                      "value": 1
+                    },
+                    {
+                      "label": "2",
+                      "value": 2
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "radio",
+                "id": "aq2",
+                "options": {
+                  "name": "a_q2",
+                  "label": "a_q2",
+                  "optionItems": [
+                    {
+                      "label": "0",
+                      "value": 0
+                    },
+                    {
+                      "label": "1",
+                      "value": 1
+                    },
+                    {
+                      "label": "2",
+                      "value": 2
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "number",
+                "id": "at",
+                "options": {
+                  "name": "a_total",
+                  "label": "总分",
+                  "defaultValue": 0
+                }
+              }
+            ]
+          },
+          {
+            "type": "tab-pane",
+            "id": "pane2",
+            "options": {
+              "name": "tabB",
+              "label": "B区"
+            },
+            "widgetList": [
+              {
+                "type": "radio",
+                "id": "bq1",
+                "options": {
+                  "name": "b_q1",
+                  "label": "b_q1",
+                  "optionItems": [
+                    {
+                      "label": "0",
+                      "value": 0
+                    },
+                    {
+                      "label": "1",
+                      "value": 1
+                    },
+                    {
+                      "label": "2",
+                      "value": 2
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "radio",
+                "id": "bq2",
+                "options": {
+                  "name": "b_q2",
+                  "label": "b_q2",
+                  "optionItems": [
+                    {
+                      "label": "0",
+                      "value": 0
+                    },
+                    {
+                      "label": "1",
+                      "value": 1
+                    },
+                    {
+                      "label": "2",
+                      "value": 2
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "number",
+                "id": "bt",
+                "options": {
+                  "name": "b_total",
+                  "label": "总分",
+                  "defaultValue": 0
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "formConfig": {
+      "onFormDataChange": "const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };\nconst sumA = num(this.getFieldValue('a_q1')) + num(this.getFieldValue('a_q2'));\nconst sumB = num(this.getFieldValue('b_q1')) + num(this.getFieldValue('b_q2'));\nif (this.getFieldValue('a_total') !== sumA) {\n  this.setFieldValue('a_total', sumA, true);\n}\nif (this.getFieldValue('b_total') !== sumB) {\n  this.setFieldValue('b_total', sumB, true);\n}"
+    }
+  },
+  "diff": {
+    "structure": [],
+    "events": [
+      {
+        "target": "form",
+        "eventKey": "onFormDataChange",
+        "before": "",
+        "after": "const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };\nconst sumA = num(this.getFieldValue('a_q1')) + num(this.getFieldValue('a_q2'));\nconst sumB = num(this.getFieldValue('b_q1')) + num(this.getFieldValue('b_q2'));\nif (this.getFieldValue('a_total') !== sumA) {\n  this.setFieldValue('a_total', sumA, true);\n}\nif (this.getFieldValue('b_total') !== sumB) {\n  this.setFieldValue('b_total', sumB, true);\n}",
+        "mode": "overwrite"
+      }
+    ]
+  }
+}

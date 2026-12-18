@@ -274,6 +274,7 @@ export type RepairDecision = {
   attemptFingerprint: string;
   duplicate: boolean;
   budgetExhausted: boolean;
+  nextSteps?: string[];
   ledger: {
     codeAttempts: number;
     replanAttempts: number;
@@ -322,6 +323,10 @@ export type AgentInteractionResponse = {
   usedMock?: boolean;
   error?: string;
   message?: string;
+  issues?: Array<{ path: string; message: string }>;
+  planCritic?: { pass?: boolean; findings?: Array<{ code?: string; message: string; path?: string }> };
+  scenarioCritic?: { pass?: boolean; findings?: Array<{ code?: string; message: string; path?: string }> };
+  nextSteps?: string[];
   clarification?: ClarificationPayload;
   pendingPlan?: PendingPlanView;
   riskLevel?: 'L0' | 'L1' | 'L2' | 'L3';
@@ -391,4 +396,85 @@ export async function interactionFormByAgent(payload: {
     formFingerprint: payload.formFingerprint,
     answers: payload.answers,
   });
+}
+
+/** v0.16 Tool-Agent：工具循环改当前表单 */
+export type AgentToolTrace = {
+  step: number;
+  tool: string;
+  args?: Record<string, unknown>;
+  ok: boolean;
+  summary: string;
+  resultPreview?: string;
+};
+
+export type AgentToolDiff = {
+  structure: string[];
+  events: Array<{
+    target: string;
+    eventKey: string;
+    before?: string;
+    after?: string;
+    mode?: string;
+  }>;
+};
+
+export type AgentToolAgentResponse = {
+  status:
+    | 'generated'
+    | 'need_clarification'
+    | 'applied'
+    | 'failed'
+    | 'error'
+    | 'step_budget_exhausted';
+  summary: string;
+  warnings?: string[];
+  questions?: string[];
+  formJson: AgentGenerateResponse['formJson'];
+  formJsonCandidate?: AgentGenerateResponse['formJson'];
+  applied: boolean;
+  handlers?: AgentInteractionOutput['handlers'];
+  scenarios?: AgentInteractionOutput['scenarios'];
+  toolTraces?: AgentToolTrace[];
+  stepsUsed: number;
+  maxSteps: number;
+  diff?: AgentToolDiff;
+  previewReport?: AgentInteractionResponse['verificationReport'] & { runner?: string };
+  nextSteps?: string[];
+  error?: string;
+  message?: string;
+  issues?: Array<{ path: string; message: string }>;
+};
+
+async function postToolAgent(body: Record<string, unknown>): Promise<AgentToolAgentResponse> {
+  const base = import.meta.env.VITE_APP_AGENT_API || '/api/agent';
+  const res = await fetch(`${base}/v1/tool-agent`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.message || data?.summary || data?.error || `Tool-Agent 失败 (${res.status})`);
+  }
+  return data;
+}
+
+export async function toolAgentFormByAgent(payload: {
+  action: 'run' | 'continue' | 'apply';
+  instruction?: string;
+  currentFormJson: AgentGenerateResponse['formJson'];
+  formJsonCandidate?: AgentGenerateResponse['formJson'];
+  messages?: Array<{ role: 'user' | 'assistant'; content: string }>;
+  handlers?: AgentInteractionOutput['handlers'];
+  scenarios?: AgentInteractionOutput['scenarios'];
+  toolTraces?: AgentToolTrace[];
+  stepsUsed?: number;
+  maxSteps?: number;
+  verificationReport?: AgentInteractionResponse['verificationReport'];
+  userConfirmed?: boolean;
+  forceWriteDespitePreview?: boolean;
+  previewPass?: boolean;
+}): Promise<AgentToolAgentResponse> {
+  return postToolAgent({ ...payload, messages: payload.messages || [] });
 }

@@ -1,0 +1,29 @@
+case: tool-agent-live-tab-sum
+commit: ef1c6361f5db
+observed: status=generated; stepsUsed=11/12; elapsedMs=7374; traces=11; diffEvents=1; hasCandidate=true; handlerHasOnFormDataChange=true; uses_setFieldValue=true; summary=已在表单级 onFormDataChange 事件中实现：每次表单数据变化时，分别对 A 区（a_q1+a_q2）与 B 区（b_q1+b_q2）的单选题分值求和，并用 setFieldValue 写入对应标签页的「总分」数字框 a_total / b_total（传 disableChangeEvent=true 避免连环触发，值未变化时不重复写入）。未使用 static-text，未改动控件结
+ok: true
+at: 2026-12-18T02:11:04.222Z
+
+--- handler preview ---
+const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+const sumA = num(this.getFieldValue('a_q1')) + num(this.getFieldValue('a_q2'));
+const sumB = num(this.getFieldValue('b_q1')) + num(this.getFieldValue('b_q2'));
+if (this.getFieldValue('a_total') !== sumA) {
+  this.setFieldValue('a_total', sumA, true);
+}
+if (this.getFieldValue('b_total') !== sumB) {
+  this.setFieldValue('b_total', sumB, true);
+}
+
+--- traces ---
+#0 get_form_json ok=true widgets=9
+#1 get_widget_detail ok=true detail a_q1 type=radio
+#2 get_widget_detail ok=true detail a_q2 type=radio
+#3 get_widget_detail ok=true detail b_q1 type=radio
+#4 get_widget_detail ok=true detail b_q2 type=radio
+#5 read_api_doc ok=true apis=1 events=0
+#6 read_api_doc ok=true apis=0 events=1
+#7 read_api_doc ok=true apis=1 events=0
+#8 read_api_doc ok=true apis=12 events=8
+#9 patch_event ok=true patched form.onFormDataChange (overwrite)
+#10 run_preview ok=true static preview pass; scenarios=2 (client runtime still required)

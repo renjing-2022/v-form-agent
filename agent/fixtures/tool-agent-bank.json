@@ -1,0 +1,78 @@
+{
+  "version": "v0.16.0",
+  "description": "Tool-Agent P0 题库（≥10，含 tab 内 radio 求和写 number）",
+  "cases": [
+    {
+      "id": "ta-01-tab-radio-sum-number",
+      "title": "每个 tab 内 radio 求和写入该 tab 的 number 总分",
+      "instruction": "每个标签页里的单选题分值求和，写入该页的「总分」数字框；表单数据变化时自动更新。",
+      "tags": ["tab", "radio", "number", "sum", "p0-required"]
+    },
+    {
+      "id": "ta-02-qty-price-amount",
+      "title": "数量×单价写金额",
+      "instruction": "数量乘以单价写入金额字段，数量变化时更新。",
+      "tags": ["number", "formula"]
+    },
+    {
+      "id": "ta-03-required-on-blur",
+      "title": "失焦校验必填",
+      "instruction": "姓名失焦时若为空则提示必填。",
+      "tags": ["validation"]
+    },
+    {
+      "id": "ta-04-show-hide-by-radio",
+      "title": "单选控制显隐",
+      "instruction": "当「是否住院」选是时显示住院号，选否时隐藏。",
+      "tags": ["visibility"]
+    },
+    {
+      "id": "ta-05-static-text-score",
+      "title": "radio 求和写 static-text",
+      "instruction": "把所有评分题分值求和，用 setWidgetOption 更新「合计」静态文本为「总分: N」。",
+      "tags": ["static-text", "sum"]
+    },
+    {
+      "id": "ta-06-tab-next-validate",
+      "title": "下一页前校验当前 tab",
+      "instruction": "点击下一页前校验当前标签页必填项，不通过则不切换。",
+      "tags": ["tab", "button"]
+    },
+    {
+      "id": "ta-07-disable-submit",
+      "title": "未勾同意禁用提交",
+      "instruction": "未勾选同意协议时禁用提交按钮，勾选后启用。",
+      "tags": ["button", "checkbox"]
+    },
+    {
+      "id": "ta-08-clear-related",
+      "title": "切换类型清空关联字段",
+      "instruction": "切换申请类型时清空金额与备注。",
+      "tags": ["clear", "select"]
+    },
+    {
+      "id": "ta-09-default-today",
+      "title": "挂载写默认日期",
+      "instruction": "表单挂载时把申请日期设为今天。",
+      "tags": ["onMounted", "date"]
+    },
+    {
+      "id": "ta-10-rate-to-label",
+      "title": "评分映射文案",
+      "instruction": "评分变化时把等级文案写入旁边的说明字段（1差2中3好）。",
+      "tags": ["rate", "text"]
+    },
+    {
+      "id": "ta-11-max-cap-total",
+      "title": "总分封顶",
+      "instruction": "各题求和写入总分，但总分不得超过 30。",
+      "tags": ["sum", "cap"]
+    },
+    {
+      "id": "ta-12-cross-tab-grand-total",
+      "title": "跨 tab 总分",
+      "instruction": "把每个 tab 的 number 总分再汇总到表单级「总得分」number。",
+      "tags": ["tab", "number", "sum"]
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+case: failure-classify-textcontent-structure
+commit: ef1c6361f5db
+observed: class=structure route=replan reasons=s1:getWidgetRef returned null; textContent mismatch
+at: 2026-12-17T07:00:44.182Z

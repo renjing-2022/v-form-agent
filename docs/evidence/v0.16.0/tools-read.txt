@@ -1,0 +1,4 @@
+case: tools-read
+commit: ef1c6361f5db
+observed: radios=4; a_total=number; api_ok=true
+at: 2026-12-18T02:07:35.629Z

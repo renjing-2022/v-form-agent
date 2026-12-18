@@ -1,0 +1,4 @@
+case: p0-fail-ux-markers
+commit: ef1c6361f5db
+observed: AiChat/AiWorkspace contain failure UX markers
+at: 2026-12-17T07:00:44.225Z

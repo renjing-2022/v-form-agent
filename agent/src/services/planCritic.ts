@@ -74,7 +74,11 @@ export function runPlanCritic(raw: PlanCriticInput): PlanCriticVerdict {
         message: issue.message,
         path: issue.path,
       })
-    } else if (/target|parent|tempRef|create|structure|不存在|depth/.test(text)) {
+    } else if (
+      /target|parent|tempRef|create|structure|不存在|depth|static-text|html-text|textContent|htmlContent|断言|\{field,value\}/.test(
+        text,
+      )
+    ) {
       findings.push({
         code: 'structure_static',
         message: issue.message,

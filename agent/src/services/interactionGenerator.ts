@@ -17,7 +17,7 @@ import {
 import { clarificationPayloadSchema, L2_CLARIFY_BEFORE_GENERATE } from '../schemas/clarification.js'
 import type { FormJson as RefineFormJson } from '../schemas/refinePlan.js'
 import type { RiskLevel } from '../schemas/clarification.js'
-import { validateInteractionOutput } from './interactionValidate.js'
+import { rewriteOutputTargetsByWidgetId, validateInteractionOutput } from './interactionValidate.js'
 import { checkHandlersNetworkStatic } from './interactionNetworkPolicy.js'
 import { buildInteractionCandidate } from './interactionApply.js'
 import { buildPreGenerateRiskGate, buildTypeAmbiguityGate } from './interactionRiskGate.js'
@@ -32,6 +32,92 @@ import {
 import { buildPlanCriticInput, runPlanCritic } from './planCritic.js'
 import { buildScenarioCriticInput, runScenarioCritic } from './scenarioCritic.js'
 import type { PlanCriticVerdict, ScenarioCriticVerdict } from '../schemas/autonomyCritic.js'
+
+function clarifyFromStructureFindings(params: {
+  formJson: RefineFormJson
+  instruction: string
+  messages?: Array<{ role: 'user' | 'assistant'; content: string }>
+  confirmed: Set<string>
+  base: GenerateInteractionResult
+  findingText: string
+  findings: Array<{ code?: string; message: string; path?: string }>
+  planCritic?: PlanCriticVerdict
+  scenarioCritic?: ScenarioCriticVerdict
+  risk: { riskLevel: string; riskFacts: RiskFact[] }
+}): GenerateInteractionResult {
+  const prompts = params.findings.length
+    ? params.findings.map((f) => f.message).filter(Boolean)
+    : [params.findingText]
+  const clarification = rewriteClarificationPayload(
+    clarificationPayloadSchema.parse({
+      protocol: 'structured-clarify-v1',
+      questions: prompts.slice(0, 5).map((prompt, i) => ({
+        id: `q_structure_${i}`,
+        type: 'text' as const,
+        prompt: `请补充后继续：${prompt}`,
+        required: true,
+        riskNote: prompt,
+        binds: { slot: i === 0 ? 'target.widget' : `structure.fix.${i}` },
+      })),
+    }),
+    params.formJson,
+    params.instruction,
+  )
+  const output = withDerivedQuestions(
+    {
+      intent: 'need_clarification',
+      summary: params.findingText.slice(0, 500) || '结构不完整，需要澄清',
+      structure: [],
+      handlers: [],
+      scenarios: [],
+      unsupported: [],
+    },
+    clarification,
+  )
+  const pendingPlan = createPendingPlan({
+    formFingerprint: computeFormFingerprint(params.formJson),
+    goal: params.instruction.slice(0, 200) || '交互结构澄清',
+    ambiguities: prompts.slice(0, 8),
+    plannedStructure: {
+      summary: params.base.output.structure?.map((s) => s.op).join(',') || '',
+      opKinds: (params.base.output.structure || []).map((s) => s.op),
+    },
+    plannedHandlers: (params.base.output.handlers || []).map((h) => ({
+      target: h.target,
+      eventKey: h.eventKey,
+      action: 'create' as const,
+    })),
+    riskLevel: params.risk.riskLevel as RiskLevel,
+    riskFacts: params.risk.riskFacts,
+    nextStepsAfterAnswer: ['回答澄清', '重新生成候选', '预览验证'],
+    resume: {
+      instruction: params.instruction,
+      messages: params.messages,
+      questionSnapshot: clarification.questions,
+      slotValues: {},
+      confirmedRiskCodes: [...params.confirmed],
+    },
+  })
+  return {
+    ...params.base,
+    status: 'need_clarification',
+    output,
+    clarification,
+    pendingPlan,
+    questions: output.questions,
+    planCritic: params.planCritic,
+    scenarioCritic: params.scenarioCritic,
+    riskLevel: params.risk.riskLevel,
+    riskFacts: params.risk.riskFacts,
+    formFingerprint: computeFormFingerprint(params.formJson),
+    formJsonCandidate: undefined,
+    issues: params.findings.map((f) => ({
+      path: f.path || f.code || 'structure',
+      message: f.message,
+    })),
+    error: params.findingText,
+  }
+}
 
 function attachRewrittenClarification(
   formJson: RefineFormJson,
@@ -110,6 +196,12 @@ function withCandidate(
       ...base,
       formFingerprint: base.formFingerprint || computeFormFingerprint(formJson),
     }
+  }
+
+  // 模型常把 id（如 tab32）写成 target；风险/校验前先改写为 name / 父 tab
+  base = {
+    ...base,
+    output: rewriteOutputTargetsByWidgetId(base.output, formJson),
   }
 
   const instruction = opts?.instruction || ''
@@ -320,34 +412,35 @@ function withCandidate(
         formJsonCandidate: undefined,
       }
     }
-    // replan：诚实失败，要求重新规划，不把有问题的候选交给预览
-    return {
-      ...base,
-      status: 'error',
-      error: `独立审核要求重规划：${findingText}`,
-      issues: blocking.findings.map((f) => ({ path: f.path || f.code, message: f.message })),
+    // replan：改为澄清，避免「有代码无候选」的 silent error
+    return clarifyFromStructureFindings({
+      formJson,
+      instruction,
+      messages: opts?.messages,
+      confirmed,
+      base,
+      findingText: findingText || '计划需要补充结构或目标控件',
+      findings: blocking.findings,
       planCritic: planVerdict,
       scenarioCritic: scenarioVerdict,
-      riskLevel: risk.riskLevel,
-      riskFacts: risk.riskFacts,
-      formFingerprint: computeFormFingerprint(formJson),
-      formJsonCandidate: undefined,
-    }
+      risk,
+    })
   }
 
   const preview = buildInteractionCandidate(formJson, base.output)
   if (!preview.ok) {
-    return {
-      ...base,
-      status: 'error',
-      error: preview.error,
-      issues: [{ path: 'merge', message: preview.error }],
+    return clarifyFromStructureFindings({
+      formJson,
+      instruction,
+      messages: opts?.messages,
+      confirmed,
+      base,
+      findingText: preview.error || '候选合并失败，请补充结构信息',
+      findings: [{ code: 'structure_merge', message: preview.error, path: 'merge' }],
       planCritic: planVerdict,
       scenarioCritic: scenarioVerdict,
-      riskLevel: risk.riskLevel,
-      riskFacts: risk.riskFacts,
-      formFingerprint: computeFormFingerprint(formJson),
-    }
+      risk,
+    })
   }
   return {
     ...base,
@@ -707,7 +800,9 @@ scenarios 形状必须严格如下（不要自造 type/action/expect 字段）�
 6. onFormValidate 返回 false 表示失败；按钮用 onClick。
 7. 用户指令已足够清晰时直接 intent=interaction 或 mixed，不要无故 need_clarification。
 8. static-text / html-text（含 Excel「小计」「总分」）formItemFlag=false：禁止 setValue/getValue；必须 setWidgetOption('textContent', ...) 或 htmlContent；预览断言读的是 textContent。
-9. 可计算的「小计」若已是 number 字段，优先 setFieldValue/setValue；仅当目标是 static-text 时才写 textContent 文案。`
+9. 可计算的「小计」若已是 number 字段，优先 setFieldValue/setValue；仅当目标是 static-text 时才写 textContent 文案。
+10. 多 tab「总分/小计」：必须 structure 用 createWidget(type=static-text) 且 parent 为 tab-pane 的 name（禁止用 id）；handlers 用 form.onFormDataChange；scenarios 对总分断言必须用 {"field":"total_xxx","text":"总分: N"}，禁止 {"field":"total_xxx","value":N}。
+11. 若要新建展示控件却场景已引用其 name，必须在同一输出的 structure 中 createWidget（可用 tempRef），否则会澄清失败。`
 
 export type GenerateInteractionResult = {
   output: InteractionOutput

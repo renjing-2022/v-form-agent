@@ -25,12 +25,13 @@ import VFormRender from '@/components/form-render/index'
 
 const props = defineProps<{
   formJson: { widgetList: any[]; formConfig?: Record<string, any> } | null
-  status: 'empty' | 'pending' | 'applied'
+  status: 'empty' | 'pending' | 'applied' | 'failed'
 }>()
 
 const statusLabel = computed(() => {
   if (props.status === 'pending') return '待写入'
   if (props.status === 'applied') return '已写入'
+  if (props.status === 'failed') return '生成失败'
   return '无候选'
 })
 
@@ -82,6 +83,11 @@ const renderKey = computed(() => {
     color: #0f766e;
     background: #e6f4f2;
     border-color: #cde5e2;
+  }
+  &[data-status='failed'] {
+    color: #b91c1c;
+    background: #fef2f2;
+    border-color: #fecaca;
   }
 }
 

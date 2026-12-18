@@ -1,0 +1,35 @@
+instruction: 监听 form.onFormDataChange：pane_cognition 内全部 radio 选项值求和，setWidgetOption('textContent', '合计: N') 更新 totalScore1；pane_sense→totalScore2；pane_emotion→totalScore3。控件已存在且为 static-text，禁止新建，禁止 setValue/setFieldValue。
+status: generated
+hasCandidate: true
+handlers: form.onFormDataChange
+structure: 
+error: 
+issues: []
+mergeOk: true
+mergeError: 
+clarification: []
+rewriteCheck: tab32→scoreTabs, switchTab→pane_cognition
+at: 2026-12-17T07:13:43.667Z
+
+--- handler code ---
+// form.onFormDataChange
+const groups = [
+  { fields: ['q_cog_1', 'q_cog_2'], total: 'totalScore1' },
+  { fields: ['q_sense_1', 'q_sense_2'], total: 'totalScore2' },
+  { fields: ['q_emo_1', 'q_emo_2'], total: 'totalScore3' }
+];
+const formRef = this;
+groups.forEach(group => {
+  let sum = 0;
+  group.fields.forEach(name => {
+    const val = formRef.getFieldValue(name);
+    const num = Number(val);
+    if (!Number.isNaN(num)) {
+      sum += num;
+    }
+  });
+  const totalWidget = formRef.getWidgetRef(group.total);
+  if (totalWidget) {
+    totalWidget.setWidgetOption('textContent', '合计: ' + sum);
+  }
+});

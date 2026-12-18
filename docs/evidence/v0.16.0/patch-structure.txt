@@ -1,0 +1,4 @@
+case: patch-structure
+commit: ef1c6361f5db
+observed: setOption_label_ok=true
+at: 2026-12-18T02:07:35.760Z

@@ -20,6 +20,8 @@
     "v0110:acceptance": "tsx scripts/v0110-acceptance-check.ts",
     "v0120:acceptance": "tsx scripts/v0120-acceptance-check.ts",
     "v0130:acceptance": "tsx scripts/v0130-acceptance-check.ts",
+    "v0150:acceptance": "tsx scripts/v0150-acceptance-check.ts",
+    "v0160:acceptance": "tsx scripts/v0160-acceptance-check.ts",
     "fixture:f-large": "tsx scripts/write-f-large-fixture.ts",
     "autonomy:check": "tsx scripts/autonomy-hardening-check.ts",
     "form-context:check": "tsx scripts/form-context-check.ts",

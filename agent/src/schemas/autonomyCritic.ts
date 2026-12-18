@@ -114,6 +114,7 @@ export const repairDecisionSchema = z.object({
   attemptFingerprint: z.string().min(1).max(128),
   duplicate: z.boolean(),
   budgetExhausted: z.boolean(),
+  nextSteps: z.array(z.string().max(500)).max(10).optional(),
   ledger: z.object({
     codeAttempts: z.number().int().nonnegative(),
     replanAttempts: z.number().int().nonnegative(),

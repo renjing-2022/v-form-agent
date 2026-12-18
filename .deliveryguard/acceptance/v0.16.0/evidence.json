@@ -1,0 +1,138 @@
+{
+  "$schema": "https://raw.githubusercontent.com/wzf1997/delivery-harness/main/schemas/evidence.schema.json",
+  "schemaVersion": 1,
+  "version": "v0.16.0",
+  "documents": [
+    {
+      "documentId": "ai-form-tool-agent-loop-prd",
+      "requirementIds": [
+        "fr-1-tool-loop",
+        "fr-2-diff-confirm",
+        "fr-3-preview-gate-dev-bypass",
+        "fr-4-bank-tab-sum",
+        "ac-1-tools-runtime",
+        "ac-2-dock-ui",
+        "ac-3-live-tab-sum"
+      ]
+    },
+    {
+      "documentId": "ai-form-tool-agent-loop-design",
+      "requirementIds": [
+        "td-1-endpoint",
+        "td-2-tool-set",
+        "td-3-write-gate"
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "fr-1-tool-loop",
+      "description": "服务端 Tool-Agent 工具循环改当前 formJson/事件，步数上限内可继续 patch",
+      "caseIds": ["scripted-tab-sum", "tool-agent-live-tab-sum", "tools-read"]
+    },
+    {
+      "id": "fr-2-diff-confirm",
+      "description": "写入前展示结构/事件 diff；用户确认后才写入",
+      "caseIds": ["tool-agent-dock-ui-gate", "tool-agent-browser-tab-sum-write"]
+    },
+    {
+      "id": "fr-3-preview-gate-dev-bypass",
+      "description": "默认预览未过不可写；开发者模式可强警告写入",
+      "caseIds": ["write-gate", "tool-agent-dock-ui-gate", "tool-agent-browser-tab-sum-write"]
+    },
+    {
+      "id": "fr-4-bank-tab-sum",
+      "description": "题库≥10 且含 tab radio→number 总分",
+      "caseIds": ["bank-size", "scripted-tab-sum", "tool-agent-live-tab-sum"]
+    },
+    {
+      "id": "ac-1-tools-runtime",
+      "description": "工具与脚本化循环确定性验收通过",
+      "caseIds": ["tools-read", "scripted-tab-sum", "patch-structure"]
+    },
+    {
+      "id": "ac-2-dock-ui",
+      "description": "Dock Tool Agent 入口、开发者模式与写入闸可见",
+      "caseIds": ["tool-agent-dock-ui-gate"]
+    },
+    {
+      "id": "ac-3-live-tab-sum",
+      "description": "真实 LLM + 浏览器路径完成 tab 求和写入",
+      "caseIds": ["tool-agent-live-tab-sum", "tool-agent-browser-tab-sum-write"]
+    },
+    {
+      "id": "td-1-endpoint",
+      "description": "POST /api/agent/v1/tool-agent 与旧 interaction 并存",
+      "caseIds": ["tool-agent-live-tab-sum", "write-gate"]
+    },
+    {
+      "id": "td-2-tool-set",
+      "description": "P0 工具集可读表/搜控件/补丁/预览",
+      "caseIds": ["tools-read", "scripted-tab-sum"]
+    },
+    {
+      "id": "td-3-write-gate",
+      "description": "apply 默认预览闸 + forceWriteDespitePreview",
+      "caseIds": ["write-gate", "tool-agent-browser-tab-sum-write"]
+    }
+  ],
+  "cases": [
+    {
+      "id": "bank-size",
+      "title": "题库≥10 含 tab radio→number",
+      "status": "pass",
+      "evidence": ["docs/evidence/v0.16.0/bank-size.txt"]
+    },
+    {
+      "id": "tools-read",
+      "title": "search/detail/read_api_doc 工具可用",
+      "status": "pass",
+      "evidence": ["docs/evidence/v0.16.0/tools-read.txt"]
+    },
+    {
+      "id": "scripted-tab-sum",
+      "title": "脚本化工具循环：tab radio 求和写 number",
+      "status": "pass",
+      "evidence": ["docs/evidence/v0.16.0/scripted-tab-sum.txt"]
+    },
+    {
+      "id": "patch-structure",
+      "title": "patch_form_json setOption 结构补丁",
+      "status": "pass",
+      "evidence": ["docs/evidence/v0.16.0/patch-structure.txt"]
+    },
+    {
+      "id": "write-gate",
+      "title": "默认预览闸与开发者强写旁路",
+      "status": "pass",
+      "evidence": ["docs/evidence/v0.16.0/write-gate.txt"]
+    },
+    {
+      "id": "tool-agent-live-tab-sum",
+      "title": "真实 LLM Tool-Agent 生成 tab 求和候选",
+      "status": "pass",
+      "evidence": [
+        "docs/evidence/v0.16.0/tool-agent-live-tab-sum.txt",
+        "docs/evidence/v0.16.0/tool-agent-live-candidate.json"
+      ]
+    },
+    {
+      "id": "tool-agent-dock-ui-gate",
+      "title": "Dock Tool Agent UI 与写入闸",
+      "status": "pass",
+      "evidence": [
+        "docs/evidence/v0.16.0/tool-agent-dock-ui-gate.txt",
+        "docs/evidence/v0.16.0/tool-agent-dock-ui-gate.png"
+      ]
+    },
+    {
+      "id": "tool-agent-browser-tab-sum-write",
+      "title": "浏览器真实路径写入 tab 求和事件",
+      "status": "pass",
+      "evidence": [
+        "docs/evidence/v0.16.0/tool-agent-browser-tab-sum-write.txt",
+        "docs/evidence/v0.16.0/tool-agent-browser-tab-sum-write.png"
+      ]
+    }
+  ]
+}

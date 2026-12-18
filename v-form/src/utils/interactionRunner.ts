@@ -38,6 +38,41 @@ type VFormLike = {
   showDialog?: (name: string) => unknown
 }
 
+type FormJsonLike = { widgetList?: any[] }
+
+/** 从画布收集 type=tab 的 name；预览不再写死 wizardTab */
+function collectTabContainerNames(formJson?: FormJsonLike | null): string[] {
+  const names: string[] = []
+  const walk = (list: any[] | undefined) => {
+    if (!list) return
+    for (const w of list) {
+      if (!w || typeof w !== 'object') continue
+      if (w.type === 'tab') {
+        const n = w.options?.name
+        if (typeof n === 'string' && n) names.push(n)
+      }
+      walk(w.widgetList)
+      walk(w.tabs)
+      walk(w.cols)
+      if (Array.isArray(w.rows)) for (const row of w.rows) walk(row.cells)
+    }
+  }
+  walk(formJson?.widgetList)
+  return names
+}
+
+function resolveTabWidgetRef(formRef: VFormLike, formJson?: FormJsonLike | null) {
+  const candidates = ['wizardTab', 'tab', ...collectTabContainerNames(formJson)]
+  const seen = new Set<string>()
+  for (const name of candidates) {
+    if (!name || seen.has(name)) continue
+    seen.add(name)
+    const tab = formRef.getWidgetRef?.(name)
+    if (tab && typeof tab.activeTab === 'function') return tab
+  }
+  return null
+}
+
 function sleep(ms: number) {
   return new Promise((r) => setTimeout(r, ms))
 }
@@ -132,7 +167,12 @@ async function settle(extraMs = 0) {
   await sleep(Math.min(extraMs || 120, 5000))
 }
 
-function readActual(formRef: VFormLike, asserts: Array<Record<string, unknown>>, valid?: boolean) {
+function readActual(
+  formRef: VFormLike,
+  asserts: Array<Record<string, unknown>>,
+  valid?: boolean,
+  formJson?: FormJsonLike | null,
+) {
   const actual: Record<string, unknown> = { noError: true, noNetwork: true }
   const missing: string[] = []
   for (const a of asserts) {
@@ -168,11 +208,7 @@ function readActual(formRef: VFormLike, asserts: Array<Record<string, unknown>>,
       if (v === undefined) missing.push(`label:${a.field}`)
       else actual[`label:${a.field}`] = v
     } else if ('activeTab' in a) {
-      // try common tab widget names
-      const tab =
-        formRef.getWidgetRef?.('wizardTab') ||
-        formRef.getWidgetRef?.('tab') ||
-        null
+      const tab = resolveTabWidgetRef(formRef, formJson)
       if (tab && typeof tab.getActiveTabIndex === 'function') {
         actual.activeTab = tab.getActiveTabIndex()
       } else missing.push('activeTab')
@@ -242,7 +278,7 @@ export async function runInteractionScenariosOnPreview(params: {
           params.formRef.setFieldValue?.(name, val, true)
         }
         if (sc.arrange?.activeTab !== undefined) {
-          const tab = params.formRef.getWidgetRef?.('wizardTab')
+          const tab = resolveTabWidgetRef(params.formRef, params.formJson)
           if (tab?.activeTab) {
             const idx =
               typeof sc.arrange.activeTab === 'number'
@@ -280,7 +316,7 @@ export async function runInteractionScenariosOnPreview(params: {
             if (!btn?.handleButtonWidgetClick) throw new Error(`按钮不可点: ${step.click}`)
             btn.handleButtonWidgetClick()
           } else if ('switchTab' in step) {
-            const tab = params.formRef.getWidgetRef?.('wizardTab')
+            const tab = resolveTabWidgetRef(params.formRef, params.formJson)
             if (!tab?.activeTab) throw new Error('无 tab')
             if (typeof step.switchTab === 'number') tab.activeTab(step.switchTab)
             else {
@@ -314,7 +350,7 @@ export async function runInteractionScenariosOnPreview(params: {
           continue
         }
 
-        const { actual, missing } = readActual(params.formRef, sc.assert, valid)
+        const { actual, missing } = readActual(params.formRef, sc.assert, valid, params.formJson)
         const failed: string[] = []
         for (const a of sc.assert) {
           if ('noNetwork' in a) continue

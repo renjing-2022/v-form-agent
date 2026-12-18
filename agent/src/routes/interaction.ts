@@ -113,6 +113,11 @@ export async function registerInteractionRoutes(app: FastifyInstance) {
             formJson: data.currentFormJson,
             output: data.output,
             round: data.round,
+            nextSteps: [
+              '修正次数已用尽',
+              '请改描述后重新发送',
+              '或先手动建好目标控件，再只描述事件逻辑',
+            ],
           })
         }
 
@@ -143,6 +148,7 @@ export async function registerInteractionRoutes(app: FastifyInstance) {
             output: data.output,
             round: data.round,
             repairDecision: routed.decision,
+            nextSteps: routed.decision.nextSteps,
             attemptFingerprints: routed.decision.ledger.seenAttemptFingerprints,
             formFingerprint: computeFormFingerprint(data.currentFormJson),
           })

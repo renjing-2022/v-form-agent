@@ -1,0 +1,36 @@
+{
+  "$schema": "https://raw.githubusercontent.com/wzf1997/delivery-harness/main/schemas/version.schema.json",
+  "schemaVersion": 1,
+  "version": "v0.16.0",
+  "title": "Tool-Agent 循环（Cursor 同精度交互）",
+  "documents": [
+    {
+      "id": "ai-form-tool-agent-loop-prd",
+      "type": "product-requirement",
+      "title": "Tool-Agent 循环（Cursor 同精度交互）（v0.16.0）产品需求",
+      "ref": "docs/requirements/ai-form-tool-agent-loop.md",
+      "revision": 1,
+      "primary": true
+    },
+    {
+      "id": "ai-form-tool-agent-loop-design",
+      "type": "technical-design",
+      "title": "Tool-Agent 循环（v0.16.0）技术设计",
+      "ref": "docs/design/ai-form-tool-agent-loop.md",
+      "revision": 1
+    }
+  ],
+  "openSpec": {
+    "changeId": "ai-form-tool-agent-loop",
+    "path": "openspec/changes/ai-form-tool-agent-loop",
+    "status": "applied"
+  },
+  "sources": [],
+  "acceptance": {
+    "status": "pending"
+  },
+  "deployments": [],
+  "release": {
+    "status": "pending"
+  }
+}

@@ -4,8 +4,8 @@ import type { InteractionVerificationReport } from './interactionApply.js'
 import { failureFingerprint } from './attemptLedger.js'
 
 const STRUCTURE_HINT =
-  /unknown (target|field|scenario)|not found|missing (target|field|widget)|parent|tempRef|createWidget|structure|depth|MAX_FIELDS|节点|控件不存在|目标不存在/i
-const INTENT_HINT = /ambiguous|歧义|澄清|need_clarification|incomplete|不明确|哪个/i
+  /unknown (target|field|scenario)|not found|missing (target|field|widget)|parent|tempRef|createWidget|structure|depth|MAX_FIELDS|节点|控件不存在|目标不存在|getWidgetRef|textContent|htmlContent|static-text|禁止仅用|\{field,value\}|formJsonCandidate/i
+const INTENT_HINT = /ambiguous|歧义|澄清|need_clarification|incomplete|不明确|哪个|改描述|重新规划/i
 const POLICY_HINT =
   /network|禁网|unsupported|risk|L3|upload|remote|eval|policy|策略|拒绝|不允许|forbidden/i
 const INFRA_HINT =

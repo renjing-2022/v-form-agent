@@ -315,6 +315,9 @@ export function findAmbiguousTargetMentions(
     // 过短或纯功能词易误报
     if (mention.length < 2) return
     if (/^(字段|控件|表单|按钮|输入|点击|修改|设置|必填|联动)$/.test(mention)) return
+    // 指令已点名多个唯一 name（如 totalScore1/2/3）时，不因共用 label「总分」追问单选
+    const named = matches.filter((m) => m.name && text.includes(m.name))
+    if (named.length >= 2) return
     seen.add(mention)
     out.push({ mention, matches })
   }

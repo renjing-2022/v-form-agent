@@ -1,0 +1,8 @@
+case: tool-agent-dock-ui-gate
+status: pass
+observed: tool-agent chip+devMode visible; confirm write disabled without candidate
+environment: Playwright Chromium; local Windows; agent mock mode; v-form:3130; agent:3140
+sourceRevision: main@ef1c6361f5db (working tree has uncommitted changes)
+capturedAt: 2026-12-18T02:15:55.468Z
+durationMs: 13173
+screenshot: docs/evidence/v0.16.0/tool-agent-dock-ui-gate.png

@@ -85,7 +85,7 @@ const widthModes = [
 
 const chatRef = ref<InstanceType<typeof AiChat> | null>(null)
 const candidateFormJson = ref<FormJson | null>(null)
-const previewStatus = ref<'empty' | 'pending' | 'applied'>('empty')
+const previewStatus = ref<'empty' | 'pending' | 'applied' | 'failed'>('empty')
 const canConfirmWrite = ref(false)
 const confirming = ref(false)
 const widthMode = ref<WidthMode>(props.initialWidthMode || 'wide')
@@ -93,6 +93,7 @@ const widthMode = ref<WidthMode>(props.initialWidthMode || 'wide')
 const statusLabel = computed(() => {
   if (previewStatus.value === 'pending') return '待写入'
   if (previewStatus.value === 'applied') return '已写入'
+  if (previewStatus.value === 'failed') return '生成失败'
   return '无候选'
 })
 
@@ -121,7 +122,10 @@ function onCandidateChange(payload: FormJson | null) {
   if (previewStatus.value !== 'applied') previewStatus.value = 'pending'
 }
 
-function onWriteStateChange(payload: { canConfirmWrite: boolean; status?: 'empty' | 'pending' | 'applied' }) {
+function onWriteStateChange(payload: {
+  canConfirmWrite: boolean
+  status?: 'empty' | 'pending' | 'applied' | 'failed'
+}) {
   canConfirmWrite.value = Boolean(payload?.canConfirmWrite)
   if (payload?.status) previewStatus.value = payload.status
 }
@@ -274,6 +278,11 @@ defineExpose({
     color: #0f766e;
     background: #e6f4f2;
     border-color: #cde5e2;
+  }
+  &[data-status='failed'] {
+    color: #b91c1c;
+    background: #fef2f2;
+    border-color: #fecaca;
   }
 }
 
