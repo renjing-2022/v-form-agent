@@ -16,6 +16,7 @@ import {
   ingestClientVerification,
   type ToolAgentState,
 } from './tools.js'
+import { normalizeToolScenarios } from './scenarioNormalize.js'
 
 function truncate(text: string, max = 4000): string {
   if (text.length <= max) return text
@@ -104,10 +105,15 @@ function systemPrompt(): string {
     '你是 VForm 表单 Tool-Agent。通过工具多轮修改「当前候选 formJson」的事件与受限结构，逼近用户自然语言目标。',
     '只改当前表单，不改框架源码，禁止网络请求。',
     '类型规则：number/表单项 → setFieldValue；static-text → setWidgetOption(textContent)；html-text → setWidgetOption(htmlContent)。',
-    '控件 id 与 name 不同时，事件 target 必须用 name。tab-pane 上的逻辑事件应写到父 tab 或 form 级合适事件。',
+    'API 上下文：form 事件里 this 就是表单，可直接 this.setFieldValue / this.getWidgetOption(name, key) / this.setWidgetOption(name, key, value)。字段或按钮事件里 this 是控件，改其它字段必须 this.getFormRef().setFieldValue(...)，禁止在字段事件里直接 this.setFieldValue。',
+    '事件代码必须同步：禁止 await/yield/async/Promise，所有表单事件 API 都是同步的，直接用返回值，不要写 await。',
+    'tab 运行时：当前页用 tab.getActiveTabIndex()，页签列表用 tab.widget.tabs，不要读 tab.tabs。校验用 getFormRef().validateField(name)。',
     '多字段求和/联动：优先一个 form.onFormDataChange（setFieldValue 写 number 总分）；不要默认拆成每个 radio.onChange，除非用户明确要求。',
     'onFormDataChange 参数含 formModel；求和用 Number(formModel[name] ?? this.getFieldValue(name) ?? 0)，写总分用 this.setFieldValue(target, sum)；值未变则不要 set，防循环。',
-    'scenarios：arrange.values 填齐参与计算的字段；assert 写期望总分。act 可空（客户端会 flush 一次 change）；若写 act，用 select/input 触发变更。',
+    'scenarios 必须可被客户端执行。每条含 id、title、handlerRefs、arrange.values、act[]、assert[]。',
+    'act 只能用 {select:{字段,值}} 不要写；正确写法是 {"select":"字段名","value":值}、{"input":"字段名","value":值}、{"click":"按钮name"}。',
+    'assert 用 {"field":"name","value":期望}、{"field":"name","text":"文案"}、{"field":"name","hidden":true}、{"field":"name","disabled":true} 或 {"activeTab":0}。',
+    '禁止 type/blur/message/tabIndex/today 这类占位。arrange.values 必须是控件真实可选值。静态冒烟通过不等于行为正确。',
     '每步只能输出一个 JSON 对象，且必须是以下之一：',
     '1) {"type":"tool_call","name":"<tool>","arguments":{...}}',
     '2) {"type":"finish","summary":"...","scenarios":[...可选]}',
@@ -269,9 +275,13 @@ export async function runToolAgentLoop(input: RunToolAgentInput): Promise<ToolAg
 
     if (decision.type === 'finish') {
       finishSummary = decision.summary || '已完成候选'
-      if (decision.scenarios?.length) state.scenarios = decision.scenarios
-      // 若从未预览，自动静态跑一次
-      if (!state.lastPreview) {
+      if (decision.scenarios?.length) {
+        const normalized = normalizeToolScenarios(decision.scenarios, state.handlers, state.candidate)
+        state.scenarios = normalized.scenarios
+        for (const reason of normalized.dropped) state.warnings.push(`场景已丢弃：${reason}`)
+      }
+      // 静态冒烟只拦空代码和坏结构，不代表运行时通过
+      if (!state.lastPreview || state.lastPreview.runner === 'client') {
         const auto = executeTool(state, 'run_preview', {})
         pushToolTrace(traces, stepsUsed, 'run_preview', {}, auto)
       }

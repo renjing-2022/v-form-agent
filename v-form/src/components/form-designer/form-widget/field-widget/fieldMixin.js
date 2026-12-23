@@ -769,6 +769,14 @@ export default {
       return this.refList['v_form_ref']
     },
 
+    getFieldValue(fieldName) {
+      return this.getFormRef()?.getFieldValue?.(fieldName)
+    },
+
+    setFieldValue(fieldName, fieldValue, disableChangeEvent = false) {
+      this.getFormRef()?.setFieldValue?.(fieldName, fieldValue, disableChangeEvent)
+    },
+
     getWidgetRef(widgetName, showError) {
       let foundRef = this.refList[widgetName]
       if (!foundRef && !!showError) {

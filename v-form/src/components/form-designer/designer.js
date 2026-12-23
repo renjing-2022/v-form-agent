@@ -17,6 +17,61 @@ import {
 import {VARIANT_FORM_VERSION} from "@/utils/config"
 import eventBus from "@/utils/event-bus"
 
+const CONTAINER_TYPES = new Set([
+  ...containers.map((item) => item.type),
+  ...chartContainers.map((item) => item.type),
+  'tab-pane',
+  'grid-col',
+  'table-cell',
+])
+
+const FIELD_TEMPLATES = new Map()
+for (const item of [...basicFields, ...advancedFields, ...customFields, ...chartWidgets]) {
+  if (item?.type && !FIELD_TEMPLATES.has(item.type)) {
+    FIELD_TEMPLATES.set(item.type, item)
+  }
+}
+
+/** AI 生成的 formJson 常缺 category / formItemFlag，设计器和预览都会挂不上字段。 */
+export function stampContainerCategories(nodes) {
+  const walk = (list) => {
+    if (!Array.isArray(list)) return
+    for (const node of list) {
+      if (!node || typeof node !== 'object') continue
+      if (CONTAINER_TYPES.has(node.type) && node.category !== 'container') {
+        node.category = 'container'
+      }
+      const fieldTpl = FIELD_TEMPLATES.get(node.type)
+      if (fieldTpl) {
+        if (node.formItemFlag === undefined) {
+          node.formItemFlag = fieldTpl.formItemFlag
+        }
+        if (!node.options || typeof node.options !== 'object') {
+          node.options = {}
+        }
+        const tplOptions = fieldTpl.options || {}
+        for (const key of Object.keys(tplOptions)) {
+          if (node.options[key] === undefined) {
+            node.options[key] = deepClone(tplOptions[key])
+          }
+        }
+      }
+      walk(node.widgetList)
+      walk(node.tabs)
+      walk(node.cols)
+      walk(node.cells)
+      if (Array.isArray(node.rows)) {
+        for (const row of node.rows) {
+          walk(row?.cols)
+          walk(row?.cells)
+          walk(row?.widgetList)
+        }
+      }
+    }
+  }
+  walk(nodes)
+}
+
 export function createDesigner(vueInstance) {
   let defaultFormConfig = deepClone( getDefaultFormConfig() )
 
@@ -99,6 +154,7 @@ export function createDesigner(vueInstance) {
 
       if (!!formJson && !!formJson.widgetList) {
         this.formWidget.clearWidgetRefList()
+        stampContainerCategories(formJson.widgetList)
         this.widgetList = formJson.widgetList
         modifiedFlag = true
       }
@@ -1158,7 +1214,9 @@ export function createDesigner(vueInstance) {
     loadFormContentFromStorage() {
       let widgetListBackup = window.localStorage.getItem('widget__list__backup')
       if (!!widgetListBackup) {
-        this.widgetList = JSON.parse(widgetListBackup)
+        const restored = JSON.parse(widgetListBackup)
+        stampContainerCategories(restored)
+        this.widgetList = restored
       }
 
       let formConfigBackup = window.localStorage.getItem('form__config__backup')

@@ -8,6 +8,7 @@ export type NetworkPolicyResult =
   | { ok: true }
   | { ok: false; reason: 'syntax'; message: string }
   | { ok: false; reason: 'network'; message: string; hits: string[] }
+  | { ok: false; reason: 'async'; message: string; hits: string[] }
 
 const FORBIDDEN_IDENTIFIERS = new Set([
   'fetch',
@@ -48,6 +49,15 @@ function walk(node: any, hits: string[]) {
 
   if (node.type === 'ImportExpression') {
     hits.push('import()')
+  }
+
+  // 事件代码运行时被 new Function 包成普通函数，await/yield 会直接 SyntaxError。
+  // 事件 API 全同步，本身无需 await —— 在生成/合并阶段就拦截，避免写入画布后点击才炸。
+  if (node.type === 'AwaitExpression') {
+    hits.push('await')
+  }
+  if (node.type === 'YieldExpression') {
+    hits.push('yield')
   }
 
   if (node.type === 'CallExpression') {
@@ -96,6 +106,15 @@ export function checkInteractionNetworkStatic(code: string): NetworkPolicyResult
   const unique = [...new Set(hits)]
   // open 单独太宽，上面未加入通用 open
   void FORBIDDEN_MEMBER
+  const asyncHits = unique.filter((h) => h === 'await' || h === 'yield')
+  if (asyncHits.length) {
+    return {
+      ok: false,
+      reason: 'async',
+      message: `event code must be synchronous (no await/yield); form event APIs are synchronous: ${asyncHits.join(', ')}`,
+      hits: asyncHits,
+    }
+  }
   if (unique.length) {
     return {
       ok: false,
@@ -111,10 +130,20 @@ export function checkHandlersNetworkStatic(
   handlers: Array<{ code: string; target?: string; eventKey?: string }>,
 ): NetworkPolicyResult {
   const allHits: string[] = []
+  const allAsync: string[] = []
   for (const h of handlers) {
     const r = checkInteractionNetworkStatic(h.code || '')
     if (!r.ok && r.reason === 'syntax') return r
     if (!r.ok && r.reason === 'network') allHits.push(...r.hits.map((x) => `${h.target || '?'}.${h.eventKey || '?'}:${x}`))
+    if (!r.ok && r.reason === 'async') allAsync.push(...r.hits.map((x) => `${h.target || '?'}.${h.eventKey || '?'}:${x}`))
+  }
+  if (allAsync.length) {
+    return {
+      ok: false,
+      reason: 'async',
+      message: `event code must be synchronous (no await/yield): ${allAsync.join('; ')}`,
+      hits: allAsync,
+    }
   }
   if (allHits.length) {
     return {

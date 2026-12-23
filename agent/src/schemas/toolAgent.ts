@@ -34,6 +34,8 @@ export const toolAgentVerificationReportSchema = z
     runner: z.string().optional(),
     results: z.array(z.record(z.unknown())).optional(),
     pass: z.boolean().optional(),
+    /** 静态冒烟不得当作客户端运行时通过 */
+    runtimeVerified: z.boolean().optional(),
     networkHits: z.array(z.string()).optional(),
     errors: z.array(z.string()).optional(),
   })

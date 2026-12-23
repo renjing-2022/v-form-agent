@@ -19,7 +19,7 @@
                    handle=".drag-handler" @end="onDragEnd" @add="onDragAdd" @update="onDragUpdate" :move="checkMove">
           <template #item="{ element: widget, index }">
             <div class="transition-group-el">
-              <template v-if="'container' === widget.category">
+              <template v-if="isContainerWidget(widget)">
                 <component :is="getWidgetName(widget)" :widget="widget" :designer="designer" :key="widget.id" :parent-list="designer.widgetList"
                                   :index-of-parent-list="index" :parent-widget="null"></component>
               </template>
@@ -144,6 +144,12 @@
       this.designer.registerFormWidget(this)
     },
     methods: {
+      isContainerWidget(widget) {
+        if (!widget) return false
+        if (widget.category === 'container') return true
+        return ['tab', 'tab-pane', 'grid', 'grid-col', 'table', 'table-cell', 'card', 'sub-form'].includes(widget.type)
+      },
+
       getWidgetName(widget) {
         return widget.type + '-widget'
       },

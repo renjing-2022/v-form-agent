@@ -13,6 +13,7 @@ import {
   renderInteractionApiReferenceMarkdown,
 } from '../../knowledge/interactionApiReference.js'
 import type { ToolAgentDiff, ToolAgentVerificationReport } from '../../schemas/toolAgent.js'
+import { normalizeToolScenarios } from './scenarioNormalize.js'
 
 export type ToolAgentState = {
   baseline: FormJson
@@ -473,10 +474,12 @@ export function executeTool(
       }
     }
     case 'run_preview': {
-      if (Array.isArray(args.scenarios) && args.scenarios.length) {
-        state.scenarios = args.scenarios as InteractionScenario[]
-      }
+      const incoming = Array.isArray(args.scenarios) && args.scenarios.length ? args.scenarios : state.scenarios
+      const normalized = normalizeToolScenarios(incoming, state.handlers, state.candidate)
+      state.scenarios = normalized.scenarios
       const errors: string[] = []
+      for (const reason of normalized.dropped) errors.push(`scenario invalid: ${reason}`)
+      if (!state.scenarios.length) errors.push('no executable scenarios')
       const net = checkHandlersNetworkStatic(state.handlers)
       if (!net.ok) errors.push(net.message)
       const canvasErrors = validateFullCanvas(state.candidate, state.baseline)
@@ -486,6 +489,7 @@ export function executeTool(
       }
       const report: ToolAgentVerificationReport = {
         runner: 'static-smoke',
+        runtimeVerified: false,
         results: state.scenarios.map((s) => ({
           scenarioId: s.id,
           ok: errors.length === 0,
@@ -497,7 +501,7 @@ export function executeTool(
       }
       state.lastPreview = report
       return {
-        ok: report.pass,
+        ok: report.pass === true,
         summary: report.pass
           ? `static preview pass; scenarios=${state.scenarios.length} (client runtime still required)`
           : `static preview fail: ${errors.slice(0, 3).join('; ')}`,
@@ -510,7 +514,7 @@ export function executeTool(
       }
       const errors = [
         ...(state.lastPreview.errors || []),
-        ...state.lastPreview.results.filter((r) => !r.ok).map((r) => r.error || r.scenarioId),
+        ...(state.lastPreview.results || []).filter((r) => !r.ok).map((r) => r.error || r.scenarioId),
       ]
       return {
         ok: true,

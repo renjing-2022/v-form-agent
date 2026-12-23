@@ -385,6 +385,7 @@ import {
   type PendingPlanView,
 } from '@/api/chat'
 import { runInteractionScenariosOnPreview } from '@/utils/interactionRunner'
+import { stampContainerCategories } from '@/components/form-designer/designer'
 
 const props = defineProps<{
   getCurrentFormJson?: () => { widgetList: any[]; formConfig: Record<string, any> } | null
@@ -418,6 +419,8 @@ const lastToolAgent = ref<AgentToolAgentResponse | null>(null)
 const lastInteractionInstruction = ref('')
 const interactionVerifiedPass = ref(false)
 const repairRound = ref(0)
+const autoPreviewRounds = ref(0)
+const AUTO_PREVIEW_ROUNDS = 2
 const attemptFingerprints = ref<string[]>([])
 const codeAttempts = ref(0)
 const replanAttempts = ref(0)
@@ -540,6 +543,8 @@ const toolDiffLines = computed(() => {
   for (const s of diff.structure || []) lines.push(`结构：${s}`)
   for (const e of diff.events || []) {
     lines.push(`事件：${e.target}.${e.eventKey} (${e.mode || 'overwrite'})`)
+    if (e.before) lines.push(`旧代码：${String(e.before).slice(0, 180)}`)
+    if (e.after) lines.push(`新代码：${String(e.after).slice(0, 180)}`)
   }
   return lines
 })
@@ -1052,10 +1057,21 @@ async function onSubmit() {
     return
   }
   if (effectiveMode.value === 'tool') {
+    if (looksLikeStructureOnly(text)) {
+      await runRefine(text)
+      return
+    }
     await runToolAgent(text)
     return
   }
   await runInteraction(text)
+}
+
+function looksLikeStructureOnly(text: string) {
+  if (/点击|校验|显示|隐藏|求和|计算|联动|事件|失焦|禁用|启用|挂载|清空|写入|更新|onchange|公式|总分|金额/.test(text)) {
+    return false
+  }
+  return /改成|改为|改标签|加一个|新增|删除|多行|单行|选项|布局|列宽|标题/.test(text)
 }
 
 async function onVerifyCurrent() {
@@ -1077,6 +1093,7 @@ async function runToolAgent(text: string) {
   lastInteraction.value = null
   lastToolAgent.value = null
   interactionVerifiedPass.value = false
+  autoPreviewRounds.value = 0
   activeConflicts.value = []
   try {
     const history = messages.value.slice(-20)
@@ -1101,10 +1118,9 @@ async function runToolAgent(text: string) {
     prompt.value = ''
     if (data.status === 'need_clarification') {
       ElMessage.info('需要澄清，请改描述后重试或补充细节')
-    } else if (data.status === 'generated') {
-      ElMessage.success('Tool-Agent 已生成候选，请验证后写入')
-    } else if (data.status === 'step_budget_exhausted') {
-      ElMessage.warning('步数用尽，可点「继续修补」或缩小目标')
+    } else if (data.status === 'generated' || data.status === 'step_budget_exhausted') {
+      ElMessage.info(data.status === 'step_budget_exhausted' ? '步数用尽，先做真实预览' : '候选已生成，正在做真实预览')
+      await autoPreviewLoop()
     } else {
       ElMessage.warning(data.error || data.summary || 'Tool-Agent 未完成')
     }
@@ -1139,7 +1155,7 @@ async function onContinueToolAgent() {
       scenarios: prev.scenarios,
       // 保留轨迹供模型参考，但步数预算重新从 0 起算
       toolTraces: prev.toolTraces,
-      stepsUsed: 0,
+      stepsUsed: budgetExhausted ? 0 : prev.stepsUsed || 0,
       maxSteps: prev.maxSteps || 15,
       verificationReport: prev.verificationReport || prev.previewReport,
       messages: messages.value.slice(-20),
@@ -1170,6 +1186,47 @@ async function onContinueToolAgent() {
   }
 }
 
+function coercePreviewAct(step: any): Record<string, unknown> | null {
+  if (!step || typeof step !== 'object') return null
+  if ('input' in step || 'select' in step || 'click' in step || 'clear' in step || 'switchTab' in step || 'mount' in step) {
+    return step
+  }
+  const type = String(step.type || '').toLowerCase()
+  const field = String(step.field || step.target || '')
+  if ((type === 'click' || type === 'button') && field) return { click: field }
+  if (type === 'input' && field) return { input: field, value: step.value }
+  if ((type === 'select' || type === 'change') && field) return { select: field, value: step.value }
+  if (type === 'switchtab' || type === 'tab') return { switchTab: step.value ?? step.field }
+  if (type === 'clear' && field) return { clear: field }
+  if (type === 'mount') return { mount: true }
+  return null
+}
+
+function coercePreviewAssert(item: any): Record<string, unknown> | null {
+  if (!item || typeof item !== 'object') return null
+  if (item.value === 'today' || item.text === 'today') return null
+  const type = String(item.type || '')
+  if (type === 'tabIndex' || type === 'activeTab') return { activeTab: item.value ?? item.activeTab }
+  if (type === 'message' || type === 'noMessage') return null
+  if ('field' in item && ('value' in item || 'text' in item || 'hidden' in item || 'disabled' in item || 'required' in item)) {
+    return item
+  }
+  if ('activeTab' in item) return item
+  return null
+}
+
+async function autoPreviewLoop() {
+  const status = lastToolAgent.value?.status
+  if (status !== 'generated' && status !== 'step_budget_exhausted') return
+  await onVerifyToolAgent()
+  while (!interactionVerifiedPass.value && autoPreviewRounds.value < AUTO_PREVIEW_ROUNDS) {
+    if (!lastToolAgent.value?.formJsonCandidate?.widgetList?.length) break
+    autoPreviewRounds.value += 1
+    await onContinueToolAgent()
+    await onVerifyToolAgent()
+  }
+}
+
 function normalizeToolScenarios(
   scenarios: NonNullable<AgentToolAgentResponse['scenarios']> | undefined,
 ): NonNullable<AgentInteractionResponse['output']>['scenarios'] {
@@ -1179,23 +1236,22 @@ function normalizeToolScenarios(
     if (!sc || typeof sc !== 'object') continue
     const id = String(sc.id || sc.name || `sc_${out.length + 1}`)
     const title = String(sc.title || sc.name || id)
-    const assert = Array.isArray(sc.assert) ? sc.assert : []
+    const assert = (Array.isArray(sc.assert) ? sc.assert : [])
+      .map(coercePreviewAssert)
+      .filter(Boolean)
     if (!assert.length) continue
-    const act = Array.isArray(sc.act)
-      ? sc.act
-      : Array.isArray(sc.steps)
-        ? sc.steps
-            .map((st: any) => {
-              if (st?.setFieldValue?.field != null) {
-                return { input: String(st.setFieldValue.field), value: st.setFieldValue.value }
-              }
-              if (st?.select?.field != null) {
-                return { select: String(st.select.field), value: st.select.value }
-              }
-              return null
-            })
-            .filter(Boolean)
-        : []
+    const rawActs = Array.isArray(sc.act) ? sc.act : Array.isArray(sc.steps) ? sc.steps : sc.act ? [sc.act] : []
+    const act = rawActs
+      .map((st: any) => {
+        if (st?.setFieldValue?.field != null) {
+          return { input: String(st.setFieldValue.field), value: st.setFieldValue.value }
+        }
+        if (st?.select?.field != null) {
+          return { select: String(st.select.field), value: st.select.value }
+        }
+        return coercePreviewAct(st)
+      })
+      .filter(Boolean)
     const values =
       sc.arrange?.values ||
       Object.fromEntries(
@@ -1221,19 +1277,18 @@ async function onVerifyToolAgent() {
   try {
     const scenarios = normalizeToolScenarios(lastToolAgent.value.scenarios)
     if (!scenarios.length) {
-      // 无规范场景时仅做挂载冒烟
-      interactionVerifiedPass.value = true
+      interactionVerifiedPass.value = false
       lastToolAgent.value = {
         ...lastToolAgent.value,
-        scenarios: scenarios as any,
         verificationReport: {
           runner: 'designer-preview',
-          results: [{ scenarioId: 'smoke', ok: true }],
-          pass: true,
+          results: [{ scenarioId: 'missing', ok: false, error: '没有可执行的验证场景' }],
+          pass: false,
+          errors: ['没有可执行的验证场景'],
         },
-        summary: `${lastToolAgent.value.summary}（无规范场景，挂载冒烟通过）`,
+        summary: `${lastToolAgent.value.summary}（没有可执行场景，禁止写入）`,
       }
-      ElMessage.success('无规范验证场景：已挂载冒烟通过（建议补场景）')
+      ElMessage.warning('没有可执行的验证场景，不能写入')
       return
     }
     const report = await mountPreviewAndRun({
@@ -1411,6 +1466,8 @@ async function mountPreviewAndRun(opts?: {
   if (!formJson || !scenarios?.length) {
     throw new Error('缺少候选表单或验证场景')
   }
+  const previewFormJson = JSON.parse(JSON.stringify(formJson))
+  stampContainerCategories(previewFormJson.widgetList)
   const VFormRender = (await import('@/components/form-render/index')).default
   const host = document.createElement('div')
   host.style.cssText =
@@ -1418,7 +1475,7 @@ async function mountPreviewAndRun(opts?: {
   document.body.appendChild(host)
   try {
     const vnode = createVNode(VFormRender, {
-      formJson: JSON.parse(JSON.stringify(formJson)),
+      formJson: previewFormJson,
       previewState: true,
     })
     vnode.appContext = appContext

@@ -9,7 +9,7 @@
         <el-tab-pane v-for="(tab, index) in visibleTabs" :key="index" :label="tab.options.label"
                      :disabled="tab.options.disabled" :name="tab.options.name">
           <template v-for="(subWidget, swIdx) in tab.widgetList">
-            <template v-if="'container' === subWidget.category">
+            <template v-if="subWidget.category === 'container' || ['tab','grid','table','card','sub-form'].includes(subWidget.type)">
               <component :is="getComponentByContainer(subWidget)" :widget="subWidget" :key="swIdx" :parent-list="tab.widgetList"
                          :index-of-parent-list="swIdx" :parent-widget="widget"
                          :sub-form-row-id="subFormRowId" :sub-form-row-index="subFormRowIndex" :sub-form-col-index="subFormColIndex">
@@ -84,6 +84,10 @@
         return this.widget.tabs.filter(tp => {
           return !tp.options.hidden
         })
+      },
+
+      tabs() {
+        return this.widget?.tabs || []
       },
 
     },

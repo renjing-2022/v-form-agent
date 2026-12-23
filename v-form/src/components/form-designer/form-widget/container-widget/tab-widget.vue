@@ -24,7 +24,7 @@
                      @update="onContainerDragUpdate" :move="checkContainerMove">
             <template #item="{ element: subWidget, index: swIdx }">
               <div class="form-widget-list">
-                <template v-if="'container' === subWidget.category">
+                <template v-if="subWidget.category === 'container' || ['tab','grid','table','card','sub-form'].includes(subWidget.type)">
                   <component :is="subWidget.type + '-widget'" :widget="subWidget" :designer="designer" :key="subWidget.id" :parent-list="tab.widgetList"
                                     :index-of-parent-list="swIdx" :parent-widget="widget"></component>
                 </template>

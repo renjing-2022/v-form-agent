@@ -3,6 +3,7 @@
 export default {
   methods: {
     initRefList() {
+      if (!this.widget || !this.widget.options) return
       if ((this.refList !== null) && this.widget.options && !!this.widget.options.name) {
         this.refList[this.widget.options.name] = this
       }

@@ -22,6 +22,7 @@
     "v0130:acceptance": "tsx scripts/v0130-acceptance-check.ts",
     "v0150:acceptance": "tsx scripts/v0150-acceptance-check.ts",
     "v0160:acceptance": "tsx scripts/v0160-acceptance-check.ts",
+    "tool-agent:preview-contract": "tsx scripts/tool-agent-preview-contract.ts",
     "fixture:f-large": "tsx scripts/write-f-large-fixture.ts",
     "autonomy:check": "tsx scripts/autonomy-hardening-check.ts",
     "form-context:check": "tsx scripts/form-context-check.ts",

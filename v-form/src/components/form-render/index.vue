@@ -591,6 +591,32 @@
         return foundRef
       },
 
+      getWidgetOption(widgetName, optionName) {
+        const widgetRef = this.getWidgetRef(widgetName)
+        if (!widgetRef) return undefined
+        if (widgetRef.field?.options && optionName in widgetRef.field.options) {
+          return widgetRef.field.options[optionName]
+        }
+        if (widgetRef.widget?.options && optionName in widgetRef.widget.options) {
+          return widgetRef.widget.options[optionName]
+        }
+        return widgetRef.options?.[optionName]
+      },
+
+      setWidgetOption(widgetName, optionName, optionValue) {
+        const widgetRef = this.getWidgetRef(widgetName)
+        if (!widgetRef) return
+        if (typeof widgetRef.setWidgetOption === 'function') {
+          widgetRef.setWidgetOption(optionName, optionValue)
+          return
+        }
+        if (widgetRef.field?.options) {
+          widgetRef.field.options[optionName] = optionValue
+        } else if (widgetRef.widget?.options) {
+          widgetRef.widget.options[optionName] = optionValue
+        }
+      },
+
       clearFormDataModel() {
         for (let pkey in this.formDataModel) {
           delete this.formDataModel[pkey]

@@ -210,6 +210,13 @@ export function guardEventJs(params: {
   const visit = (node: any, parent: any) => {
     if (!node || typeof node !== 'object') return
 
+    if (node.type === 'AwaitExpression') {
+      issues.push('await is forbidden in form events (all event APIs are synchronous)')
+    }
+    if (node.type === 'YieldExpression') {
+      issues.push('yield is forbidden in form events')
+    }
+
     if (node.type === 'Identifier') {
       const name = node.name as string
       if (FORBIDDEN_IDENTIFIERS.has(name)) {
