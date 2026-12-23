@@ -38,3 +38,6 @@ e2e/test-results/
 docs/exploratory/screenshots/
 docs/exploratory/local-smoke/
 .gstack/
+
+# Agent local working scratch (interview answers, transient outputs)
+.tmp/
